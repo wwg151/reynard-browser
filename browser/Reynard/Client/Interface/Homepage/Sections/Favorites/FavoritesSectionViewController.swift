@@ -528,7 +528,11 @@ final class FavoritesSectionViewController: UIViewController {
             if case .pending(let cell, _, let startLocation) = reorderState {
                 finishFavoriteReordering(cancelled: false)
                 if hypot(pressLocation.x - startLocation.x, pressLocation.y - startLocation.y) < UX.reorderMovementThreshold {
-                    presentFavoriteContextMenu(for: cell)
+                    if displaysHomepageShortcuts, case let .bookmark(bookmark)? = favoriteItem(for: cell) {
+                        presentHomepageShortcutActions(for: bookmark, sourceView: contextMenuAnchorView(for: cell))
+                    } else {
+                        presentFavoriteContextMenu(for: cell)
+                    }
                 }
             } else {
                 finishFavoriteReordering(cancelled: false)
@@ -556,6 +560,21 @@ final class FavoritesSectionViewController: UIViewController {
         finishFavoriteReordering(cancelled: true)
     }
     
+    private func presentHomepageShortcutActions(for bookmark: BookmarkSnapshot, sourceView: UIView) {
+        guard let presenter = UIApplication.shared.topViewController(in: view.window) else { return }
+        let actions = UIAlertController(title: bookmark.title, message: nil, preferredStyle: .actionSheet)
+        actions.addAction(UIAlertAction(title: NSLocalizedString("Edit Bookmark", comment: ""), style: .default) { [weak self] _ in
+            self?.presentBookmarkEditor(for: bookmark)
+        })
+        actions.addAction(UIAlertAction(title: NSLocalizedString("Remove from Homepage", comment: ""), style: .destructive) { [weak self] _ in
+            self?.deleteFavoriteBookmark(bookmark)
+        })
+        actions.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel))
+        actions.popoverPresentationController?.sourceView = sourceView
+        actions.popoverPresentationController?.sourceRect = sourceView.bounds
+        presenter.present(actions, animated: true)
+    }
+
     private func presentFavoriteContextMenu(for cell: UICollectionViewCell) {
         if let contextMenuInteraction {
             contextMenuInteraction.view?.removeInteraction(contextMenuInteraction)
