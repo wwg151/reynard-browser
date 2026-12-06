@@ -82,9 +82,6 @@ final class BrowserPreferences {
             
             // Homepage
             key("HomepageSettings", "openingScreen"): HomepageOpeningScreen.homepage.rawValue,
-            key("HomepageSettings", "showsFavorites"): true,
-            key("HomepageSettings", "showsFavoritesInPrivateBrowsing"): false,
-            key("HomepageSettings", "favoriteRowCount"): 2,
             key("HomepageSettings", "showsFrequentlyVisited"): true,
             key("HomepageSettings", "showsFrequentlyVisitedInPrivateBrowsing"): false,
             key("HomepageSettings", "frequentlyVisitedSiteCount"): 8,
@@ -639,36 +636,6 @@ final class BrowserPreferences {
             }
             set {
                 prefs.set(newValue.rawValue, forSetting: "HomepageSettings", key: "openingScreen")
-            }
-        }
-        
-        static var showsFavorites: Bool {
-            get {
-                return prefs.bool(forSetting: "HomepageSettings", key: "showsFavorites")
-            }
-            set {
-                prefs.set(newValue, forSetting: "HomepageSettings", key: "showsFavorites")
-                NotificationCenter.default.post(name: .homepageSettingsDidChange, object: nil)
-            }
-        }
-        
-        static var favoriteRowCount: Int {
-            get {
-                return prefs.integer(forSetting: "HomepageSettings", key: "favoriteRowCount")
-            }
-            set {
-                prefs.set(newValue, forSetting: "HomepageSettings", key: "favoriteRowCount")
-                NotificationCenter.default.post(name: .homepageSettingsDidChange, object: nil)
-            }
-        }
-        
-        static var showsFavoritesInPrivateBrowsing: Bool {
-            get {
-                return prefs.bool(forSetting: "HomepageSettings", key: "showsFavoritesInPrivateBrowsing")
-            }
-            set {
-                prefs.set(newValue, forSetting: "HomepageSettings", key: "showsFavoritesInPrivateBrowsing")
-                NotificationCenter.default.post(name: .homepageSettingsDidChange, object: nil)
             }
         }
         

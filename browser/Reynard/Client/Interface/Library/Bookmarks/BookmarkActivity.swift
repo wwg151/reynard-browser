@@ -36,8 +36,8 @@ final class BookmarkActivity: UIActivity {
 }
 
 @MainActor
-final class AddToFavoritesActivity: UIActivity {
-    static let identifier = UIActivity.ActivityType("com.minh-ton.Reynard.AddToFavoritesActivity")
+final class AddToHomepageActivity: UIActivity {
+    static let identifier = UIActivity.ActivityType("com.minh-ton.Reynard.AddToHomepageActivity")
     private let url: URL
     
     init(url: URL) {
@@ -47,11 +47,11 @@ final class AddToFavoritesActivity: UIActivity {
     
     override class var activityCategory: UIActivity.Category { .action }
     override var activityType: UIActivity.ActivityType? { Self.identifier }
-    override var activityTitle: String? { NSLocalizedString("Add to Favorites", comment: "") }
+    override var activityTitle: String? { NSLocalizedString("Add to Homepage", comment: "") }
     override var activityImage: UIImage? { UIImage(named: "reynard.star") }
     
     override func canPerform(withActivityItems activityItems: [Any]) -> Bool {
-        return url.host != nil && !BookmarkStore.shared.isSavedInFavorites(url)
+        return url.host != nil && !BookmarkStore.shared.isOnHomepage(url)
     }
     
     override func perform() {

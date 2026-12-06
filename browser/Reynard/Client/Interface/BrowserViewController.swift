@@ -526,7 +526,7 @@ final class BrowserViewController: UIViewController {
                 sourceRect: sourceView.bounds,
                 applicationActivities: [
                     BookmarkActivity(url: url),
-                    AddToFavoritesActivity(url: url),
+                    AddToHomepageActivity(url: url),
                     FindInPageActivity(url: url),
                     PagePrintActivity(session: tab.session, jobName: tab.title)
                 ],
@@ -536,9 +536,9 @@ final class BrowserViewController: UIViewController {
                     }
                     
                     if activityType == BookmarkActivity.identifier {
-                        self.presentBookmarkEditor(addToFavorites: false)
-                    } else if activityType == AddToFavoritesActivity.identifier {
-                        self.presentBookmarkEditor(addToFavorites: true)
+                        self.presentBookmarkEditor(addToHomepage: false)
+                    } else if activityType == AddToHomepageActivity.identifier {
+                        self.presentBookmarkEditor(addToHomepage: true)
                     } else if activityType == FindInPageActivity.identifier {
                         self.browserChrome.showActionBar(.findInPage(), animated: true)
                     }
@@ -556,7 +556,7 @@ final class BrowserViewController: UIViewController {
             self?.presentLibrary(initialSection: .bookmarks)
         }
         browserChrome.onAddBookmark = { [weak self] in
-            self?.presentBookmarkEditor(addToFavorites: false)
+            self?.presentBookmarkEditor(addToHomepage: false)
         }
         browserChrome.onDownloads = { [weak self] in
             self?.presentLibrary(initialSection: .downloads)
@@ -1224,7 +1224,7 @@ final class BrowserViewController: UIViewController {
         case .websiteMode:
             addressBarDidRequestWebsiteModeChange(browserChrome.addressBar)
         case .addToHomepage:
-            presentBookmarkEditor(addToFavorites: true)
+            presentBookmarkEditor(addToHomepage: true)
         case .theme:
             let appearance: AppAppearance = traitCollection.userInterfaceStyle == .dark ? .light : .dark
             Prefs.AppearanceSettings.appAppearance = appearance

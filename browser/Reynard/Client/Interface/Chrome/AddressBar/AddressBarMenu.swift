@@ -74,8 +74,8 @@ enum AddressBarMenu {
                 onBookmark(false)
             })
             
-            if !BookmarkStore.shared.isSavedInFavorites(url) {
-                tabActions.append(UIAction(title: NSLocalizedString("Add to Favorites", comment: ""), image: UIImage(named: "reynard.star")) { _ in
+            if !BookmarkStore.shared.isOnHomepage(url) {
+                tabActions.append(UIAction(title: NSLocalizedString("Add to Homepage", comment: ""), image: UIImage(named: "reynard.star")) { _ in
                     onBookmark(true)
                 })
             }

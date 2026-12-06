@@ -56,14 +56,14 @@ final class BottomToolbar: UIView {
     }()
 
     var phoneMenuAnchor: UIView { phoneMenu }
+    private var isPhoneMenuOpen = false
+    private var hidesPhoneButtonsForLayout = true
 
     func setPhoneMenuOpen(_ open: Bool) {
+        isPhoneMenuOpen = open
         phoneMenu.isSelected = true
-        phoneMenu.setSymbol(open ? "xmark" : "line.3.horizontal")
-        phoneMenu.setTitle(open ? NSLocalizedString("Close Menu", comment: "Short phone toolbar label") : NSLocalizedString("Phone Toolbar Menu", comment: "Short phone toolbar label"))
-        if open {
-            phoneMenu.accessibilityLabel = NSLocalizedString("Close Browser Menu", comment: "Phone browser menu close button")
-        }
+        phoneMenu.setTitle(NSLocalizedString("Phone Toolbar Menu", comment: "Short phone toolbar label"))
+        phoneButtons.isHidden = open || hidesPhoneButtonsForLayout
     }
 
     func setPhoneTabCount(_ count: Int) { phoneTabs.setCount(count) }
@@ -225,7 +225,8 @@ final class BottomToolbar: UIView {
             backgroundTopBorderView.isHidden = false
             if #available(iOS 26.0, *) { backgroundTopBorderView.isHidden = !usesPhoneDesign }
             backgroundColor = usesPhoneDesign ? .systemBackground : .clear
-            phoneButtons.isHidden = !usesPhoneDesign || hidesButtons
+            hidesPhoneButtonsForLayout = !usesPhoneDesign || hidesButtons
+            phoneButtons.isHidden = isPhoneMenuOpen || hidesPhoneButtonsForLayout
             buttons.isHidden = usesPhoneDesign
             
             let isCompact = state == .compact || state == .collapsed

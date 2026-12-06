@@ -164,7 +164,7 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
     }
     
     func addressBar(_ addressBar: AddressBar, didRequestBookmarkInFavorites favorites: Bool) {
-        presentBookmarkEditor(addToFavorites: favorites)
+        presentBookmarkEditor(addToHomepage: favorites)
     }
     
     func addressBarShareableURL(_ addressBar: AddressBar) -> URL? {

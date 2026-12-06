@@ -896,7 +896,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
             phoneMenu.leadingAnchor.constraint(equalTo: leadingAnchor),
             phoneMenu.trailingAnchor.constraint(equalTo: trailingAnchor),
             phoneMenu.topAnchor.constraint(equalTo: topToolbar.bottomAnchor),
-            phoneMenu.bottomAnchor.constraint(equalTo: bottomToolbar.topAnchor),
+            phoneMenu.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             pageZoomDismissView.topAnchor.constraint(equalTo: topAnchor),
             pageZoomDismissView.leadingAnchor.constraint(equalTo: leadingAnchor),

@@ -19,7 +19,7 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             case .addBookmark: return NSLocalizedString("Add Bookmark", comment: "")
             case .bookmarks: return NSLocalizedString("Bookmarks", comment: "")
             case .history: return NSLocalizedString("History", comment: "")
-            case .websiteMode: return NSLocalizedString("Browser Identification", comment: "Phone menu")
+            case .websiteMode: return NSLocalizedString("Mobile Site Mode", comment: "Phone menu")
             case .addToHomepage: return NSLocalizedString("Add to Homepage", comment: "Phone menu")
             case .downloads: return NSLocalizedString("Download Manager", comment: "Phone menu")
             case .theme: return NSLocalizedString("Theme Mode", comment: "Phone menu")
@@ -176,7 +176,7 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             close.topAnchor.constraint(equalTo: pageControl.bottomAnchor),
             close.leadingAnchor.constraint(equalTo: pager.leadingAnchor),
             close.trailingAnchor.constraint(equalTo: pager.trailingAnchor),
-            close.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            close.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
             close.heightAnchor.constraint(equalToConstant: 44),
         ])
         tiles[.translate]?.isEnabled = false
@@ -238,10 +238,9 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         let website = tiles[.websiteMode]
         website?.isEnabled = isDesktop != nil
         website?.setSymbol(isDesktop == true ? "desktopcomputer" : "iphone")
-        website?.accessibilityValue = isDesktop.map {
-            $0 ? NSLocalizedString("Desktop Site Mode", comment: "Phone menu state")
-               : NSLocalizedString("Mobile Site Mode", comment: "Phone menu state")
-        }
+        website?.setTitle(isDesktop == true
+            ? NSLocalizedString("Desktop Site Mode", comment: "Phone menu")
+            : NSLocalizedString("Mobile Site Mode", comment: "Phone menu"))
         tiles[.theme]?.setSymbol(isDark ? "moon.fill" : "sun.max")
         tiles[.theme]?.accessibilityValue = isDark
             ? NSLocalizedString("Dark", comment: "Appearance mode")

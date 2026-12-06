@@ -26,6 +26,20 @@ final class DownloadsViewController: UIViewController, UITableViewDataSource, UI
         return searchBar
     }()
     
+    private let showsDownloadModes: Bool
+    private lazy var downloadModes: UISegmentedControl = {
+        let control = UISegmentedControl(items: [
+            NSLocalizedString("Downloads in Progress", comment: "Download manager segment"),
+            NSLocalizedString("Completed Downloads", comment: "Download manager segment"),
+        ])
+        control.selectedSegmentIndex = 0
+        control.translatesAutoresizingMaskIntoConstraints = false
+        control.addTarget(self, action: #selector(downloadModeChanged), for: .valueChanged)
+        return control
+    }()
+
+    private var showsCompletedDownloads: Bool { downloadModes.selectedSegmentIndex == 1 }
+
     private let headerView: UIView = {
         let view = UIView()
         view.backgroundColor = .clear
@@ -84,7 +98,8 @@ final class DownloadsViewController: UIViewController, UITableViewDataSource, UI
     
     // MARK: - Lifecycle
     
-    init() {
+    init(showsDownloadModes: Bool = false) {
+        self.showsDownloadModes = showsDownloadModes
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -129,9 +144,20 @@ final class DownloadsViewController: UIViewController, UITableViewDataSource, UI
     
     private func installLayout() {
         view.addSubview(tableView)
-        
+        let tableTop: NSLayoutYAxisAnchor
+        if showsDownloadModes {
+            view.addSubview(downloadModes)
+            NSLayoutConstraint.activate([
+                downloadModes.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+                downloadModes.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+                downloadModes.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+            ])
+            tableTop = downloadModes.bottomAnchor
+        } else {
+            tableTop = view.topAnchor
+        }
         NSLayoutConstraint.activate([
-            tableView.topAnchor.constraint(equalTo: view.topAnchor),
+            tableView.topAnchor.constraint(equalTo: tableTop, constant: showsDownloadModes ? 4 : 0),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -168,7 +194,10 @@ final class DownloadsViewController: UIViewController, UITableViewDataSource, UI
         let snapshot = DownloadManager.shared.currentSnapshot()
         updateSearchHeaderVisibility(containsDownloads: !snapshot.items.isEmpty)
         
-        let updatedSections = DownloadSection.make(from: matchingDownloads(from: snapshot.items))
+        let items = showsDownloadModes ? snapshot.items.filter {
+            ($0.state == .completed) == showsCompletedDownloads
+        } : snapshot.items
+        let updatedSections = DownloadSection.make(from: matchingDownloads(from: items))
         let previousSections = sections
         let shouldReloadTable = sectionFingerprints(for: previousSections) != sectionFingerprints(for: updatedSections)
         
@@ -194,6 +223,12 @@ final class DownloadsViewController: UIViewController, UITableViewDataSource, UI
         updateChangedVisibleCells(previousSections: previousSections)
     }
     
+    @objc private func downloadModeChanged() {
+        searchBar.resignFirstResponder()
+        reloadDownloads()
+        tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
+    }
+
     private func installHeader() {
         headerView.layoutMargins = tableView.layoutMargins
         headerView.addSubview(searchBar)
@@ -350,7 +385,15 @@ final class DownloadsViewController: UIViewController, UITableViewDataSource, UI
     // MARK: - Display State
     
     private func updateEmptyState() {
-        emptyStateView.message = query.isEmpty ? NSLocalizedString("Files you download appear here", comment: "") : NSLocalizedString("No matching downloads", comment: "")
+        if !query.isEmpty {
+            emptyStateView.message = NSLocalizedString("No matching downloads", comment: "")
+        } else if showsDownloadModes {
+            emptyStateView.message = showsCompletedDownloads
+                ? NSLocalizedString("No Completed Downloads", comment: "")
+                : NSLocalizedString("No Downloads in Progress", comment: "")
+        } else {
+            emptyStateView.message = NSLocalizedString("Files you download appear here", comment: "")
+        }
         tableView.backgroundView = sections.isEmpty ? emptyStateView : nil
         emptyStateView.updateContentInsets(from: tableView)
     }

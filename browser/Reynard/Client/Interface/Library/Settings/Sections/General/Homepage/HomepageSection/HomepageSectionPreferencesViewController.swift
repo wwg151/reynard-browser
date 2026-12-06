@@ -9,7 +9,6 @@ import UIKit
 
 final class HomepageSectionPreferencesViewController: SettingsTableViewController {
     enum OverviewRow: CaseIterable {
-        case favorites
         case frequentlyVisited
         case recentlyClosedTabs
         
@@ -23,8 +22,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         var preference: Preference {
             switch self {
-            case .favorites:
-                return .favorites
             case .frequentlyVisited:
                 return .frequentlyVisited
             case .recentlyClosedTabs:
@@ -34,14 +31,11 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
     }
     
     enum Preference: CaseIterable {
-        case favorites
         case frequentlyVisited
         case recentlyClosedTabs
         
         var title: String {
             switch self {
-            case .favorites:
-                return NSLocalizedString("Favorites", comment: "")
             case .frequentlyVisited:
                 return NSLocalizedString("Frequently Visited", comment: "")
             case .recentlyClosedTabs:
@@ -51,8 +45,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         var switchTitle: String {
             switch self {
-            case .favorites:
-                return NSLocalizedString("Show Favorites", comment: "")
             case .frequentlyVisited:
                 return NSLocalizedString("Show Frequently Visited", comment: "")
             case .recentlyClosedTabs:
@@ -62,8 +54,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         var countTitle: String {
             switch self {
-            case .favorites:
-                return NSLocalizedString("Number of Rows", comment: "")
             case .frequentlyVisited:
                 return NSLocalizedString("Number of Websites", comment: "")
             case .recentlyClosedTabs:
@@ -73,8 +63,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         var countValues: [Int] {
             switch self {
-            case .favorites:
-                return Array(1...5)
             case .frequentlyVisited:
                 return Array(4...8)
             case .recentlyClosedTabs:
@@ -84,8 +72,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         var isEnabled: Bool {
             switch self {
-            case .favorites:
-                return Prefs.HomepageSettings.showsFavorites
             case .frequentlyVisited:
                 return Prefs.HomepageSettings.showsFrequentlyVisited
             case .recentlyClosedTabs:
@@ -95,8 +81,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         var isEnabledInPrivateBrowsing: Bool {
             switch self {
-            case .favorites:
-                return Prefs.HomepageSettings.showsFavoritesInPrivateBrowsing
             case .frequentlyVisited:
                 return Prefs.HomepageSettings.showsFrequentlyVisitedInPrivateBrowsing
             case .recentlyClosedTabs:
@@ -106,8 +90,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         var selectedCount: Int {
             switch self {
-            case .favorites:
-                return Prefs.HomepageSettings.favoriteRowCount
             case .frequentlyVisited:
                 return Prefs.HomepageSettings.frequentlyVisitedSiteCount
             case .recentlyClosedTabs:
@@ -117,8 +99,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         func setEnabled(_ isEnabled: Bool) {
             switch self {
-            case .favorites:
-                Prefs.HomepageSettings.showsFavorites = isEnabled
             case .frequentlyVisited:
                 Prefs.HomepageSettings.showsFrequentlyVisited = isEnabled
             case .recentlyClosedTabs:
@@ -128,8 +108,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         func setEnabledInPrivateBrowsing(_ isEnabled: Bool) {
             switch self {
-            case .favorites:
-                Prefs.HomepageSettings.showsFavoritesInPrivateBrowsing = isEnabled
             case .frequentlyVisited:
                 Prefs.HomepageSettings.showsFrequentlyVisitedInPrivateBrowsing = isEnabled
             case .recentlyClosedTabs:
@@ -139,8 +117,6 @@ final class HomepageSectionPreferencesViewController: SettingsTableViewControlle
         
         func setSelectedCount(_ selectedCount: Int) {
             switch self {
-            case .favorites:
-                Prefs.HomepageSettings.favoriteRowCount = selectedCount
             case .frequentlyVisited:
                 Prefs.HomepageSettings.frequentlyVisitedSiteCount = selectedCount
             case .recentlyClosedTabs:

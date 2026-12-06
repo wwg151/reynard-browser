@@ -10,6 +10,7 @@ import UIKit
 struct FavoritesItemActions {
     static func configuration(
         for bookmark: BookmarkSnapshot,
+        removesFromHomepage: Bool,
         openInNewTab: @escaping () -> Void,
         openInNewPrivateTab: @escaping () -> Void,
         shareLink: @escaping (URL) -> Void,
@@ -39,7 +40,7 @@ struct FavoritesItemActions {
                         editBookmark()
                     },
                     UIAction(
-                        title: NSLocalizedString("Delete Bookmark", comment: ""),
+                        title: removesFromHomepage ? NSLocalizedString("Remove from Homepage", comment: "") : NSLocalizedString("Delete Bookmark", comment: ""),
                         image: UIImage(named: "reynard.trash"),
                         attributes: .destructive
                     ) { _ in
@@ -82,6 +83,7 @@ extension FavoritesSectionViewController: UIContextMenuInteractionDelegate {
         case let .bookmark(bookmark):
             return FavoritesItemActions.configuration(
                 for: bookmark,
+                removesFromHomepage: displaysHomepageShortcuts,
                 openInNewTab: { [weak self] in
                     guard let self else {
                         return

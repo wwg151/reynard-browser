@@ -67,6 +67,12 @@ extension BrowserViewController {
             return
         }
         
+        if browserLayout.interfaceIdiom == .phone {
+            let section = accessiblePhoneLibrarySection(initialSection)
+            presentContentModal(makePhoneLibraryPage(section, startsEditingBookmarks: startsEditingBookmarks))
+            return
+        }
+
         let libraryController = LibraryViewController(
             initialSection: initialSection,
             isPrivateMode: tabManager.selectedTab?.isPrivate == true,
@@ -85,6 +91,23 @@ extension BrowserViewController {
             return
         }
         
+        if browserLayout.interfaceIdiom == .phone {
+            guard let navigation = presentedViewController as? ContentModalNavigationController,
+                  let root = navigation.viewControllers.first,
+                  let currentSection = phoneLibrarySection(for: root) else {
+                presentLibrary(initialSection: section)
+                return
+            }
+            let target = accessiblePhoneLibrarySection(section)
+            guard target == section else { return }
+            if target == currentSection {
+                dismiss(animated: true)
+            } else {
+                navigation.setViewControllers([makePhoneLibraryPage(target)], animated: false)
+            }
+            return
+        }
+
         guard let navigationController = presentedViewController as? ContentModalNavigationController,
               let libraryController = navigationController.viewControllers.first as? LibraryViewController else {
             presentLibrary(initialSection: section)
@@ -94,6 +117,43 @@ extension BrowserViewController {
         libraryController.toggleSection(section)
     }
     
+    private func accessiblePhoneLibrarySection(_ section: LibrarySection) -> LibrarySection {
+        section == .history && tabManager.selectedTab?.isPrivate == true ? .bookmarks : section
+    }
+
+    private func phoneLibrarySection(for controller: UIViewController) -> LibrarySection? {
+        switch controller {
+        case is BookmarksViewController: return .bookmarks
+        case is HistoryViewController: return .history
+        case is DownloadsViewController: return .downloads
+        case is SettingsViewController: return .settings
+        default: return nil
+        }
+    }
+
+    private func makePhoneLibraryPage(_ section: LibrarySection, startsEditingBookmarks: Bool = false) -> UIViewController {
+        let controller: UIViewController
+        switch section {
+        case .bookmarks: controller = BookmarksViewController(startsEditing: startsEditingBookmarks)
+        case .history: controller = HistoryViewController()
+        case .downloads: controller = DownloadsViewController(showsDownloadModes: true)
+        case .settings: controller = SettingsViewController()
+        }
+        controller.title = section == .downloads ? NSLocalizedString("Download Manager", comment: "") : section.title
+        let closeButton: UIBarButtonItem
+        if #available(iOS 26.0, *) {
+            closeButton = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closePhoneLibrary))
+        } else {
+            closeButton = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(closePhoneLibrary))
+        }
+        controller.navigationItem.rightBarButtonItem = closeButton
+        return controller
+    }
+
+    @objc private func closePhoneLibrary() {
+        dismiss(animated: true)
+    }
+
     func presentWebsiteSettings() {
         guard let selectedTab = tabManager.selectedTab,
               let urlString = selectedTab.url?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -123,7 +183,7 @@ extension BrowserViewController {
         return url
     }
 
-    func presentBookmarkEditor(addToFavorites: Bool) {
+    func presentBookmarkEditor(addToHomepage: Bool) {
         guard let selectedTab = tabManager.selectedTab, let url = bookmarkablePageURL else {
             return
         }
@@ -131,12 +191,13 @@ extension BrowserViewController {
         let pageTitle = selectedTab.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = pageTitle.isEmpty ? (url.host ?? url.absoluteString) : pageTitle
         let bookmarkController: EditBookmarkViewController
-        if addToFavorites {
-            bookmarkController = EditBookmarkViewController(
-                title: title,
-                url: url,
-                limitsToFavorites: true
-            )
+        if addToHomepage {
+            if BookmarkStore.shared.addBookmark(title: title, url: url, addToHomepage: true) == nil {
+                let alert = UIAlertController(title: NSLocalizedString("Couldn’t Add to Homepage", comment: ""), message: nil, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .default))
+                present(alert, animated: true)
+            }
+            return
         } else if let bookmark = BookmarkStore.shared.bookmark(savedFor: url) {
             bookmarkController = EditBookmarkViewController(bookmark: bookmark)
         } else {

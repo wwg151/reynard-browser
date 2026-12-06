@@ -373,8 +373,7 @@ final class HomepageRootViewController: UIViewController {
             case .privateBrowsing:
                 return isPrivateBrowsing
             case .favorites:
-                return Prefs.HomepageSettings.showsFavorites &&
-                (!isPrivateBrowsing || Prefs.HomepageSettings.showsFavoritesInPrivateBrowsing)
+                return !isPrivateBrowsing
             case .frequentlyVisited:
                 return Prefs.HomepageSettings.showsFrequentlyVisited &&
                 (!isPrivateBrowsing || Prefs.HomepageSettings.showsFrequentlyVisitedInPrivateBrowsing)

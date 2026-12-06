@@ -20,7 +20,6 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
     private let bookmark: BookmarkSnapshot?
     private let draftTitle: String
     private let draftURL: URL?
-    private let limitsToFavorites: Bool
     private var folderRows: [BookmarkFolderRow] = []
     private var selectedFolderID: String?
     private var faviconTask: Task<Void, Never>?
@@ -100,14 +99,12 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
         title: String = "",
         url: URL? = nil,
         selectedFolderID: String? = nil,
-        limitsToFavorites: Bool = false,
         store: BookmarkStore = .shared
     ) {
         self.bookmark = bookmark
         self.store = store
         self.draftTitle = title
         self.draftURL = url
-        self.limitsToFavorites = limitsToFavorites
         self.selectedFolderID = selectedFolderID ?? bookmark?.parentGUID
         super.init(nibName: nil, bundle: nil)
     }
@@ -126,7 +123,7 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
     override func viewDidLoad() {
         super.viewDidLoad()
         
-        title = limitsToFavorites ? NSLocalizedString("Add to Favorites", comment: "") : (bookmark == nil ? NSLocalizedString("Add Bookmark", comment: "") : NSLocalizedString("Edit Bookmark", comment: ""))
+        title = bookmark == nil ? NSLocalizedString("Add Bookmark", comment: "") : NSLocalizedString("Edit Bookmark", comment: "")
         view.backgroundColor = .systemGroupedBackground
         navigationItem.largeTitleDisplayMode = .never
         
@@ -277,7 +274,6 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
         if indexPath.section == 1 {
             let viewController = NewBookmarkFolderViewController(
                 selectedFolderID: selectedFolderID,
-                limitsToFavorites: limitsToFavorites,
                 store: store
             )
             let navigationController = UINavigationController(rootViewController: viewController)
@@ -341,7 +337,7 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
     // MARK: - Folder Loading
     
     private func reloadFolderRows() {
-        let root = limitsToFavorites ? store.favoritesFolderHierarchy() : store.childFolders()
+        let root = store.childFolders()
         folderRows = makeBookmarkFolderRows(root: root, store: store)
         if selectedFolderID == nil {
             selectedFolderID = root.parent.guid

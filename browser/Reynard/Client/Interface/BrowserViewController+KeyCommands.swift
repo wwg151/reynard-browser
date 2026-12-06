@@ -190,7 +190,7 @@ extension BrowserViewController {
             return
         }
         
-        presentBookmarkEditor(addToFavorites: false)
+        presentBookmarkEditor(addToHomepage: false)
     }
     
     @objc func editBookmarksKeyCommand(_ sender: UIKeyCommand) {

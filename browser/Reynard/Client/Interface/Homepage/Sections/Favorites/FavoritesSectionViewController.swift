@@ -54,7 +54,7 @@ final class FavoritesSectionViewController: UIViewController {
         label.translatesAutoresizingMaskIntoConstraints = false
         label.font = FavoritesSectionViewController.titleFont
         label.textColor = .label
-        label.text = NSLocalizedString("Favorites", comment: "")
+        label.text = NSLocalizedString("Homepage Shortcuts", comment: "")
         label.adjustsFontForContentSizeCategory = true
         return label
     }()
@@ -68,6 +68,7 @@ final class FavoritesSectionViewController: UIViewController {
         return button
     }()
     
+    private let collapsedHomepageRowCount = 2
     private let collectionLayout = FavoritesCollectionViewLayout()
     
     private lazy var collectionView: UICollectionView = {
@@ -219,7 +220,9 @@ final class FavoritesSectionViewController: UIViewController {
         if let folder {
             contents = bookmarkStore.contents(of: folder.guid)
         } else {
-            contents = bookmarkStore.favoritesFolderContents()
+            allFavoriteItems = bookmarkStore.homepageShortcuts().map(BookmarkContentSnapshot.bookmark)
+            applyFavoriteItemLimit()
+            return
         }
         
         favoritesFolderGUID = contents.parent.guid
@@ -255,7 +258,7 @@ final class FavoritesSectionViewController: UIViewController {
     }
     
     private var collapsedFavoriteItemLimit: Int {
-        return Prefs.HomepageSettings.favoriteRowCount * contentMode.favoriteColumnCount
+        return collapsedHomepageRowCount * contentMode.favoriteColumnCount
     }
     
     private var hasExpandableFavorites: Bool {
@@ -265,7 +268,7 @@ final class FavoritesSectionViewController: UIViewController {
         
         let columnCount = max(contentMode.favoriteColumnCount, 1)
         let rowCount = Int(ceil(CGFloat(allFavoriteItems.count) / CGFloat(columnCount)))
-        return rowCount > Prefs.HomepageSettings.favoriteRowCount
+        return rowCount > collapsedHomepageRowCount
     }
     
     private func updateShowAllButton() {
@@ -424,8 +427,14 @@ final class FavoritesSectionViewController: UIViewController {
         UIApplication.shared.topViewController(in: view.window)?.present(navigationController, animated: true)
     }
     
+    var displaysHomepageShortcuts: Bool { folder == nil }
+
     func deleteFavoriteBookmark(_ bookmark: BookmarkSnapshot) {
-        _ = bookmarkStore.removeBookmark(guid: bookmark.guid)
+        if displaysHomepageShortcuts {
+            bookmarkStore.removeHomepageShortcut(guid: bookmark.guid)
+        } else {
+            _ = bookmarkStore.removeBookmark(guid: bookmark.guid)
+        }
     }
     
     func deleteFavoriteFolder(_ folder: BookmarkFolderSnapshot) {
@@ -670,6 +679,13 @@ extension FavoritesSectionViewController: UICollectionViewDataSource, UICollecti
         let favoriteItem = displayedFavoriteItems.remove(at: sourceIndexPath.item)
         displayedFavoriteItems.insert(favoriteItem, at: destinationIndex)
         
+        if displaysHomepageShortcuts {
+            if !bookmarkStore.moveHomepageShortcut(guid: favoriteItem.guid, to: destinationIndex) {
+                reloadFavorites()
+            }
+            return
+        }
+
         guard let favoritesFolderGUID,
               bookmarkStore.moveBookmarkItem(guid: favoriteItem.guid, to: destinationIndex, in: favoritesFolderGUID) else {
             reloadFavorites()
