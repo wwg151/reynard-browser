@@ -9,7 +9,7 @@ private enum PhoneToolbarPalette {
     static var tile: UIColor { accent.withAlphaComponent(0.10) }
 }
 
-final class PhoneBrowserMenu: UIView {
+final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     enum Action: CaseIterable {
         case addBookmark, bookmarks, history, downloads, share, find, reader, zoom, newTab, privateTab, settings
 
@@ -51,13 +51,16 @@ final class PhoneBrowserMenu: UIView {
     private let panel = UIView()
     private let scrim = UIControl()
     private let close = UIButton(type: .system)
-    private let heading = UILabel()
+    private let pager = UIScrollView()
+    private let pageControl = UIPageControl()
+    private var pageWidth: CGFloat = 0
     private var tiles: [Action: PhoneMenuButton] = [:]
 
     init() {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         isHidden = true
+        clipsToBounds = true
         accessibilityViewIsModal = true
         scrim.backgroundColor = UIColor.black.withAlphaComponent(0.31)
         scrim.addTarget(self, action: #selector(dismiss), for: .touchUpInside)
@@ -65,64 +68,105 @@ final class PhoneBrowserMenu: UIView {
         panel.layer.cornerRadius = 18
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         panel.clipsToBounds = true
-        heading.text = NSLocalizedString("Browser Tools", comment: "Phone browser menu title")
-        heading.font = .preferredFont(forTextStyle: .headline)
-        heading.adjustsFontForContentSizeCategory = true
-        heading.accessibilityTraits.insert(.header)
-        close.setImage(UIImage(systemName: "xmark"), for: .normal)
+        pager.isPagingEnabled = true
+        pager.showsHorizontalScrollIndicator = false
+        pager.contentInsetAdjustmentBehavior = .never
+        pager.isDirectionalLockEnabled = true
+        pager.delegate = self
+
+        let pages = UIStackView()
+        pages.semanticContentAttribute = .forceLeftToRight
+        pager.addSubview(pages)
+        let actions = Action.allCases
+        let columns = 4
+        let rowsPerPage = 2
+        let slotsPerPage = columns * rowsPerPage
+        pageControl.numberOfPages = (actions.count + slotsPerPage - 1) / slotsPerPage
+        pageControl.hidesForSinglePage = true
+        pageControl.currentPageIndicatorTintColor = PhoneToolbarPalette.accent
+        pageControl.pageIndicatorTintColor = .tertiaryLabel
+        pageControl.accessibilityLabel = NSLocalizedString("Browser Tools", comment: "Phone browser menu title")
+        pageControl.addTarget(self, action: #selector(selectPage), for: .valueChanged)
+        if #available(iOS 14.0, *) { pageControl.allowsContinuousInteraction = false }
+
+        for pageIndex in 0..<pageControl.numberOfPages {
+            let page = UIView()
+            let rows = UIStackView()
+            rows.axis = .vertical
+            rows.distribution = .fillEqually
+            rows.spacing = 6
+            rows.translatesAutoresizingMaskIntoConstraints = false
+            pages.addArrangedSubview(page)
+            page.addSubview(rows)
+            NSLayoutConstraint.activate([
+                page.widthAnchor.constraint(equalTo: pager.frameLayoutGuide.widthAnchor),
+                rows.topAnchor.constraint(equalTo: page.topAnchor),
+                rows.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+                rows.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 12),
+                rows.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -12),
+            ])
+            for rowIndex in 0..<rowsPerPage {
+                let row = UIStackView()
+                row.spacing = 6
+                row.distribution = .fillEqually
+                rows.addArrangedSubview(row)
+                for column in 0..<columns {
+                    let index = pageIndex * slotsPerPage + rowIndex * columns + column
+                    guard index < actions.count else {
+                        row.addArrangedSubview(UIView())
+                        continue
+                    }
+                    let action = actions[index]
+                    let tile = PhoneMenuButton(title: action.title, symbol: action.symbol, isTile: true)
+                    tile.onTap = { [weak self] in self?.onAction?(action) }
+                    row.addArrangedSubview(tile)
+                    tiles[action] = tile
+                }
+            }
+        }
+
+        close.setImage(UIImage(systemName: "chevron.down"), for: .normal)
         close.tintColor = .secondaryLabel
         close.accessibilityLabel = NSLocalizedString("Close Browser Menu", comment: "Phone browser menu close button")
         close.addTarget(self, action: #selector(dismiss), for: .touchUpInside)
 
-        let scroll = UIScrollView()
-        let rows = UIStackView()
-        rows.axis = .vertical
-        rows.spacing = 6
-        let actionRows: [[Action]] = [
-            [.addBookmark, .bookmarks, .history, .downloads],
-            [.share, .find, .reader, .zoom],
-            [.newTab, .privateTab, .settings],
-        ]
-        for actions in actionRows {
-            let row = UIStackView()
-            row.spacing = 6
-            row.distribution = .fillEqually
-            for action in actions {
-                let tile = PhoneMenuButton(title: action.title, symbol: action.symbol, isTile: true)
-                tile.onTap = { [weak self] in self?.onAction?(action) }
-                row.addArrangedSubview(tile)
-                tiles[action] = tile
-            }
-            rows.addArrangedSubview(row)
-        }
+        let collapsePan = UIPanGestureRecognizer(target: self, action: #selector(handleCollapsePan(_:)))
+        collapsePan.maximumNumberOfTouches = 1
+        collapsePan.delegate = self
+        panel.addGestureRecognizer(collapsePan)
+        pager.panGestureRecognizer.require(toFail: collapsePan)
 
-        let views: [UIView] = [scrim, panel, scroll, rows, heading, close]
+        let views: [UIView] = [scrim, panel, pager, pages, pageControl, close]
         views.forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         addSubview(scrim)
         addSubview(panel)
-        panel.addSubview(heading)
+        panel.addSubview(pager)
+        panel.addSubview(pageControl)
         panel.addSubview(close)
-        panel.addSubview(scroll)
-        scroll.addSubview(rows)
-        let fitRows = scroll.heightAnchor.constraint(equalTo: rows.heightAnchor)
-        fitRows.priority = .defaultHigh
+        let preferredGridHeight = pager.heightAnchor.constraint(equalToConstant: 142)
+        preferredGridHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             scrim.topAnchor.constraint(equalTo: topAnchor), scrim.bottomAnchor.constraint(equalTo: bottomAnchor),
             scrim.leadingAnchor.constraint(equalTo: leadingAnchor), scrim.trailingAnchor.constraint(equalTo: trailingAnchor),
             panel.leadingAnchor.constraint(equalTo: leadingAnchor), panel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            panel.bottomAnchor.constraint(equalTo: bottomAnchor), panel.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 4),
-            heading.leadingAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            heading.centerYAnchor.constraint(equalTo: close.centerYAnchor),
-            heading.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -8),
-            close.topAnchor.constraint(equalTo: panel.topAnchor), close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            close.heightAnchor.constraint(greaterThanOrEqualTo: heading.heightAnchor, constant: 8),
-            close.widthAnchor.constraint(equalToConstant: 44), close.trailingAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.trailingAnchor, constant: -8),
-            scroll.topAnchor.constraint(equalTo: close.bottomAnchor), scroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -8),
-            scroll.leadingAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.leadingAnchor, constant: 12),
-            scroll.trailingAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-            rows.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor), rows.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            rows.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor), rows.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-            rows.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor), fitRows,
+            panel.bottomAnchor.constraint(equalTo: bottomAnchor), panel.topAnchor.constraint(greaterThanOrEqualTo: topAnchor),
+            pager.topAnchor.constraint(equalTo: panel.topAnchor, constant: 8),
+            pager.leadingAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.leadingAnchor),
+            pager.trailingAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.trailingAnchor),
+            pages.topAnchor.constraint(equalTo: pager.contentLayoutGuide.topAnchor),
+            pages.bottomAnchor.constraint(equalTo: pager.contentLayoutGuide.bottomAnchor),
+            pages.leadingAnchor.constraint(equalTo: pager.contentLayoutGuide.leadingAnchor),
+            pages.trailingAnchor.constraint(equalTo: pager.contentLayoutGuide.trailingAnchor),
+            pages.heightAnchor.constraint(equalTo: pager.frameLayoutGuide.heightAnchor),
+            preferredGridHeight,
+            pageControl.topAnchor.constraint(equalTo: pager.bottomAnchor),
+            pageControl.centerXAnchor.constraint(equalTo: pager.centerXAnchor),
+            pageControl.heightAnchor.constraint(equalToConstant: 26),
+            close.topAnchor.constraint(equalTo: pageControl.bottomAnchor),
+            close.leadingAnchor.constraint(equalTo: pager.leadingAnchor),
+            close.trailingAnchor.constraint(equalTo: pager.trailingAnchor),
+            close.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            close.heightAnchor.constraint(equalToConstant: 44),
         ])
         updateNavigation(canShare: false)
         updatePageActions(canUsePageTools: false, canShowReader: false, isBookmarked: false)
@@ -133,7 +177,32 @@ final class PhoneBrowserMenu: UIView {
     func setOpen(_ open: Bool) {
         guard isHidden == open else { return }
         isHidden = !open
-        if open { UIAccessibility.post(notification: .screenChanged, argument: heading) }
+        restorePanelPosition(animated: false)
+        if open {
+            pageControl.currentPage = 0
+            pager.setContentOffset(.zero, animated: false)
+            UIAccessibility.post(notification: .screenChanged, argument: tiles[.addBookmark])
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = pager.bounds.width
+        guard width > 0, width != pageWidth else { return }
+        pageWidth = width
+        selectPage()
+    }
+
+    @objc private func selectPage() {
+        let offset = CGFloat(pageControl.currentPage) * pager.bounds.width
+        pager.setContentOffset(CGPoint(x: offset, y: 0), animated: false)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let width = scrollView.bounds.width
+        guard width > 0, width == pageWidth else { return }
+        let page = Int((scrollView.contentOffset.x / width).rounded())
+        pageControl.currentPage = min(max(0, page), pageControl.numberOfPages - 1)
     }
 
     func updateNavigation(canShare: Bool) { tiles[.share]?.isEnabled = canShare }
@@ -142,6 +211,46 @@ final class PhoneBrowserMenu: UIView {
         for action: Action in [.addBookmark, .find, .zoom] { tiles[action]?.isEnabled = canUsePageTools }
         tiles[.reader]?.isEnabled = canShowReader
         tiles[.addBookmark]?.setSymbol(isBookmarked ? "bookmark.fill" : "bookmark")
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+        let velocity = pan.velocity(in: self)
+        return velocity.y > abs(velocity.x) * 1.25
+    }
+
+    @objc private func handleCollapsePan(_ pan: UIPanGestureRecognizer) {
+        guard !isHidden else { return }
+        let distance = max(0, pan.translation(in: self).y)
+        switch pan.state {
+        case .changed:
+            panel.transform = CGAffineTransform(translationX: 0, y: distance)
+            scrim.alpha = 1 - min(1, distance / max(1, panel.bounds.height))
+        case .ended:
+            if distance >= 48 || (distance >= 12 && pan.velocity(in: self).y > 550) {
+                dismiss()
+            } else {
+                restorePanelPosition(animated: true)
+            }
+        case .cancelled, .failed:
+            restorePanelPosition(animated: true)
+        default:
+            break
+        }
+    }
+
+    private func restorePanelPosition(animated: Bool) {
+        let reset = {
+            self.panel.transform = .identity
+            self.scrim.alpha = 1
+        }
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState], animations: reset)
+        } else {
+            panel.layer.removeAllAnimations()
+            scrim.layer.removeAllAnimations()
+            reset()
+        }
     }
 
     @objc private func dismiss() { onDismiss?() }
