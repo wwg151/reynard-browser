@@ -253,31 +253,17 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         for section: Section,
         addressBarPosition: BrowserChromePosition? = nil
     ) -> [Row] {
-        let position = addressBarPosition ?? displayedAddressBarPosition
         switch section {
         case .appAppearance:
             return [.appAppearance]
         case .addressBar:
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                return [.showFullWebsiteAddress]
-            }
-            return [.BrowserChromePosition, .showFullWebsiteAddress]
+            return [.showFullWebsiteAddress]
         case .toolbar:
-            return [.customizeToolbar]
+            return UIDevice.current.userInterfaceIdiom == .phone ? [] : [.customizeToolbar]
         case .gestures:
-            var rows: [Row] = [.pullToRefresh, .scrollToHideToolbar]
-            guard position == .bottom,
-                  UIDevice.current.userInterfaceIdiom == .phone else {
-                return rows
-            }
-            rows.append(.swipeAddressBarSideways)
-            rows.append(.swipeAddressBarUp)
-            return rows
+            return UIDevice.current.userInterfaceIdiom == .phone ? [.pullToRefresh] : [.pullToRefresh, .scrollToHideToolbar]
         case .tabs:
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                return []
-            }
-            return [.landscapeTabBar]
+            return []
         }
     }
 }

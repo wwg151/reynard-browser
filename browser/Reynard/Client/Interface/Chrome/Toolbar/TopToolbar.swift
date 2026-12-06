@@ -210,6 +210,10 @@ final class TopToolbar: UIView {
         layoutState = state
         layoutInterfaceIdiom = interfaceIdiom
         layoutSidebarButtonVisible = sidebarButtonVisible
+        let usesPhoneDesign = interfaceIdiom == .phone && state == .compact
+        backgroundView.isHidden = usesPhoneDesign
+        backgroundColor = usesPhoneDesign ? .systemBackground : .clear
+        if #available(iOS 26.0, *) { backgroundBottomBorderView.isHidden = !usesPhoneDesign }
         
         UIView.performWithoutAnimation {
             contentTopConstraint.constant = topInset

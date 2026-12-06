@@ -54,6 +54,7 @@ extension BrowserViewController: TabManagerDelegate {
     }
     
     func tabManager(_ tabManager: TabManager, didSelect tab: Tab, previous previousTab: Tab?) {
+        browserChrome.dismissPhoneMenu()
         browserChrome.addressBar.clearKeyCommandHint()
         toolbarController.unlock(for: .pageNavigation)
         toolbarController.reset()

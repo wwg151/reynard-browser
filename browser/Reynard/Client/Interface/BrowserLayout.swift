@@ -28,13 +28,12 @@ struct BrowserLayout: Equatable {
     static func initial(interfaceIdiom: UIUserInterfaceIdiom) -> BrowserLayout {
         return interfaceIdiom == .pad
         ? pad(interfaceIdiom: .pad, orientation: .portrait, isNarrowPadLayout: false)
-        : phone
+        : compact(interfaceIdiom: interfaceIdiom, orientation: .portrait)
     }
     
     static func resolve(
         interfaceIdiom: UIUserInterfaceIdiom,
         orientation: ViewportOrientation,
-        addressBarPosition: BrowserChromePosition,
         in view: UIView
     ) -> BrowserLayout {
         if interfaceIdiom == .pad {
@@ -43,13 +42,7 @@ struct BrowserLayout: Equatable {
             : pad(interfaceIdiom: .pad, orientation: orientation, isNarrowPadLayout: isNarrowPadLayout(in: view))
         }
         
-        guard orientation == .portrait else {
-            return pad(interfaceIdiom: .phone, orientation: .landscape, isNarrowPadLayout: false)
-        }
-        
-        return addressBarPosition == .top
-        ? compact(interfaceIdiom: .phone, orientation: .portrait)
-        : phone
+        return compact(interfaceIdiom: interfaceIdiom, orientation: orientation)
     }
     
     static func isCompactPadLayout(in view: UIView) -> Bool {

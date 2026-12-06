@@ -97,19 +97,21 @@ final class ToolbarController {
     func updateLayout(
         chromeMode: BrowserChromeMode,
         isToolbarEnabled: Bool,
-        extendsContentBehindToolbar: Bool
+        extendsContentBehindToolbar: Bool,
+        keepsToolbarVisible: Bool
     ) {
         let offsetLimits = toolbarOffsetLimits(for: chromeMode)
-        let canHideToolbar = isToolbarEnabled
+        let canHideToolbar = isToolbarEnabled && !keepsToolbarVisible
         && Prefs.AppearanceSettings.scrollToHideToolbarEnabled
         let minimizedHeight = browserChrome.minimizedToolbarHeight(for: chromeMode)
         let retainedTopHeight = chromeMode == .phone ? 0 : minimizedHeight
         let maxToolbarOffset = canHideToolbar ? max(0, offsetLimits.total - minimizedHeight) : 0
         let maxTopToolbarOffset = canHideToolbar ? max(0, offsetLimits.top - retainedTopHeight) : 0
         
-        let webContentBottomOffset = isToolbarEnabled && !canHideToolbar && !extendsContentBehindToolbar
-        ? offsetLimits.top - offsetLimits.total
-        : 0
+        // The web view is anchored to the root view, so keep its viewport above the fixed bar.
+        let needsFixedBottomInset = isToolbarEnabled && !canHideToolbar
+            && (keepsToolbarVisible || !extendsContentBehindToolbar)
+        let webContentBottomOffset = needsFixedBottomInset ? offsetLimits.top - offsetLimits.total : 0
         
         if self.chromeMode != chromeMode
             || abs(maxToolbarOffset - self.maxToolbarOffset) > 0.5

@@ -282,7 +282,8 @@ final class BrowserViewController: UIViewController {
         toolbarController.updateLayout(
             chromeMode: browserLayout.chromeMode,
             isToolbarEnabled: !isShowingFullscreenMedia,
-            extendsContentBehindToolbar: showsHomepage
+            extendsContentBehindToolbar: showsHomepage,
+            keepsToolbarVisible: browserLayout.interfaceIdiom == .phone
         )
         homepageOverlayCoordinator.updateVisibleContentInsets()
         invalidateNavigationThumbnailsIfNeeded()
@@ -553,6 +554,20 @@ final class BrowserViewController: UIViewController {
                 self.createNewTab()
             }
         }
+        browserChrome.onPhoneNewTab = { [weak self] in
+            self?.createNewTabAnimated(mode: .regular)
+        }
+        browserChrome.onPhonePrivateTab = { [weak self] in
+            self?.createNewTabAnimated(mode: .private)
+        }
+        browserChrome.onPhoneHome = { [weak self] in
+            guard let self, let tab = self.tabManager.selectedTab,
+                  !self.homepageOverlayCoordinator.isHomepageTab(tab) else { return }
+            self.dismissAddressBarEditingAndOverlays()
+            tab.sessionHandler.load("about:blank", opensHomepage: true)
+            self.refreshAddressBar()
+            self.homepageOverlayCoordinator.updatePresentation(animated: false)
+        }
         browserChrome.onTabOverview = { [weak self] in
             self?.setTabOverviewVisible(true, animated: true)
         }
@@ -797,7 +812,6 @@ final class BrowserViewController: UIViewController {
         return BrowserLayout.resolve(
             interfaceIdiom: traitCollection.userInterfaceIdiom,
             orientation: currentViewportOrientation(),
-            addressBarPosition: Prefs.AppearanceSettings.addressBarPosition,
             in: view
         )
     }
@@ -1037,6 +1051,9 @@ final class BrowserViewController: UIViewController {
         let keyboardFrame = view.convert(frameValue.cgRectValue, from: screen.coordinateSpace)
         let keyboardOverlap = max(0, view.bounds.maxY - keyboardFrame.minY)
         let keyboardInset = max(0, keyboardOverlap - view.safeAreaInsets.bottom)
+        if keyboardInset > 0, !isHardwareKeyboardMode {
+            browserChrome.dismissPhoneMenu()
+        }
         
         let spansWindow = view.bounds.width > 0
         && keyboardFrame.width >= view.bounds.width * UX.floatingKeyboardWidthRatio
@@ -1131,7 +1148,9 @@ final class BrowserViewController: UIViewController {
     }
     
     func updateNavigationButtons() {
+        browserChrome.updatePhoneTabCount(tabManager.activeTabs.count)
         guard let tab = tabManager.selectedTab else {
+            browserChrome.updateNavigation(canGoBack: false, canGoForward: false, canShare: false)
             contentView.setHistoryNavigation(
                 canGoBack: false,
                 canGoForward: false,

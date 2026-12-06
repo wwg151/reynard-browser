@@ -35,6 +35,44 @@ final class BottomToolbar: UIView {
     }
     
     var onItem: ((ToolbarItem) -> Void)?
+    var onPhoneHome: (() -> Void)?
+
+    private lazy var phoneBack = makePhoneButton(.back, symbol: "chevron.left")
+    private lazy var phoneForward = makePhoneButton(.forward, symbol: "chevron.right")
+    private lazy var phoneMenu = makePhoneButton(.library, symbol: "line.3.horizontal")
+    private lazy var phoneTabs = makePhoneButton(.tabOverview, symbol: "square")
+    private lazy var phoneHome: PhoneMenuButton = {
+        let button = PhoneMenuButton(title: NSLocalizedString("Homepage", comment: ""), symbol: "house")
+        button.onTap = { [weak self] in self?.onPhoneHome?() }
+        return button
+    }()
+    private lazy var phoneButtons: UIStackView = {
+        let stack = UIStackView(arrangedSubviews: [phoneBack, phoneForward, phoneMenu, phoneTabs, phoneHome])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.distribution = .fillEqually
+        stack.spacing = 4
+        stack.isHidden = true
+        return stack
+    }()
+
+    var phoneMenuAnchor: UIView { phoneMenu }
+
+    func setPhoneMenuOpen(_ open: Bool) {
+        phoneMenu.isSelected = true
+        phoneMenu.setSymbol(open ? "xmark" : "line.3.horizontal")
+        phoneMenu.setTitle(open ? NSLocalizedString("Close Menu", comment: "Short phone toolbar label") : NSLocalizedString("Phone Toolbar Menu", comment: "Short phone toolbar label"))
+        if open {
+            phoneMenu.accessibilityLabel = NSLocalizedString("Close Browser Menu", comment: "Phone browser menu close button")
+        }
+    }
+
+    func setPhoneTabCount(_ count: Int) { phoneTabs.setCount(count) }
+
+    private func makePhoneButton(_ item: ToolbarItem, symbol: String) -> PhoneMenuButton {
+        let button = PhoneMenuButton(title: item.title, symbol: symbol)
+        button.onTap = { [weak self] in self?.onItem?(item) }
+        return button
+    }
     
     private let contentView: UIView = {
         let view = UIView()
@@ -170,19 +208,25 @@ final class BottomToolbar: UIView {
         return button(for: .share)
     }
     
-    func apply(state: LayoutState, hidesButtons: Bool) {
+    func apply(state: LayoutState, hidesButtons: Bool, usesPhoneDesign: Bool) {
         let contentHeight: CGFloat
         switch state {
         case .hidden, .standard:
             contentHeight = UX.bottomToolbarStandardContentHeight
         case .collapsed, .compact:
-            contentHeight = UX.bottomToolbarCompactContentHeight
+            contentHeight = usesPhoneDesign ? 54 : UX.bottomToolbarCompactContentHeight
         }
         
         UIView.performWithoutAnimation {
             topConstraint.constant = -contentHeight
             contentHeightConstraint.constant = contentHeight
             isHidden = state == .hidden || state == .collapsed
+            backgroundView.isHidden = usesPhoneDesign
+            backgroundTopBorderView.isHidden = false
+            if #available(iOS 26.0, *) { backgroundTopBorderView.isHidden = !usesPhoneDesign }
+            backgroundColor = usesPhoneDesign ? .systemBackground : .clear
+            phoneButtons.isHidden = !usesPhoneDesign || hidesButtons
+            buttons.isHidden = usesPhoneDesign
             
             let isCompact = state == .compact || state == .collapsed
             standardButtonsBottomConstraint?.isActive = !isCompact
@@ -196,6 +240,8 @@ final class BottomToolbar: UIView {
     // MARK: - Updates
     
     func updateNavigation(canGoBack: Bool, canGoForward: Bool, canShare: Bool) {
+        phoneBack.isEnabled = canGoBack
+        phoneForward.isEnabled = canGoForward
         button(for: .back).isEnabled = canGoBack
         button(for: .forward).isEnabled = canGoForward
         button(for: .share).isEnabled = canShare
@@ -397,6 +443,17 @@ final class BottomToolbar: UIView {
         addSubview(backgroundTopBorderView)
         addSubview(contentView)
         contentView.addSubview(buttons)
+        contentView.addSubview(phoneButtons)
+        setPhoneMenuOpen(false)
+        setPhoneTabCount(0)
+        phoneBack.isEnabled = false
+        phoneForward.isEnabled = false
+        NSLayoutConstraint.activate([
+            phoneButtons.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 6),
+            phoneButtons.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -6),
+            phoneButtons.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
+            phoneButtons.heightAnchor.constraint(equalToConstant: 46),
+        ])
     }
     
     private func configureConstraints() {

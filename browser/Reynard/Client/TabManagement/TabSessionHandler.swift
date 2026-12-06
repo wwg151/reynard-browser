@@ -65,14 +65,18 @@ final class TabSessionHandler {
     
     // MARK: - Loading
     
-    func load(_ url: String) {
+    func load(_ url: String, opensHomepage: Bool = false) {
         guard let tab else {
             return
         }
-        
+
+        if opensHomepage {
+            tab.state.suppressInitialNavigation = false
+            tab.state.displayState = .pending(url)
+        }
         tab.state.loadError = nil
         tab.state.restoreState = .none
-        tab.state.showsStartupHomepage = false
+        tab.state.showsStartupHomepage = opensHomepage
         tab.state.loadingState = .loading(progress: 0)
         tabManager.notifyUpdate(for: tab, reason: .loading)
         
