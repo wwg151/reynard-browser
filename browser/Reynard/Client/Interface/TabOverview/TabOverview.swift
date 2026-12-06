@@ -285,7 +285,7 @@ final class TabOverview: UIView {
     
     private func configureAppearance() {
         translatesAutoresizingMaskIntoConstraints = false
-        backgroundColor = .systemGray6
+        backgroundColor = traitCollection.userInterfaceIdiom == .phone ? .systemGray5 : .systemGray6
         alpha = 0
         isHidden = true
     }

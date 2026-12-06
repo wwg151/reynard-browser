@@ -78,6 +78,25 @@ extension TabOverviewCollection: UICollectionViewDataSource, UICollectionViewDel
         tabOverview?.presentation.cardSize(in: collectionView) ?? .zero
     }
     
+    func collectionView(
+        _ collectionView: UICollectionView,
+        layout collectionViewLayout: UICollectionViewLayout,
+        insetForSectionAt section: Int
+    ) -> UIEdgeInsets {
+        guard collectionView.traitCollection.userInterfaceIdiom == .phone,
+              let tabOverview,
+              let flowLayout = collectionViewLayout as? UICollectionViewFlowLayout else { return .zero }
+
+        let count = collectionView.numberOfItems(inSection: section)
+        guard count > 0 else { return .zero }
+        let rowCount = (count + 1) / 2
+        let rowHeight = tabOverview.presentation.cardSize(in: collectionView).height
+        let contentHeight = CGFloat(rowCount) * rowHeight + CGFloat(rowCount - 1) * flowLayout.minimumLineSpacing
+        let insets = collectionView.adjustedContentInset
+        let top = max(0, collectionView.bounds.height - insets.top - insets.bottom - contentHeight)
+        return UIEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
+    }
+
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         guard let collectionView = scrollView as? UICollectionView else { return }
         tabOverview?.presentation.finishPresentationForScrolling(in: collectionView)

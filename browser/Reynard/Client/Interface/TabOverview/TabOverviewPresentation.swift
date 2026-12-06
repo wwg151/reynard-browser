@@ -11,7 +11,8 @@ final class TabOverviewPresentation {
     private enum UX {
         static let cardCollectionItemSpacing: CGFloat = 16
         static let cardMinimumPreviewAspectRatio: CGFloat = 0.4
-        static let phoneCardTargetWidth: CGFloat = 170
+        static let phoneTabCardColumnCount = 2
+        static let phoneMinimumCardHeight: CGFloat = 64
         static let padCardTargetWidth: CGFloat = 250
         static let minimumTabCardColumnCount = 2
         static let cardMetadataHeight: CGFloat = 22
@@ -76,19 +77,19 @@ final class TabOverviewPresentation {
     // MARK: - Layout
     
     func cardSize(in collectionView: UICollectionView) -> CGSize {
-        let horizontalInsets = collectionView.adjustedContentInset.left + collectionView.adjustedContentInset.right
-        let availableWidth = collectionView.bounds.width - horizontalInsets
+        let insets = collectionView.adjustedContentInset
+        let availableWidth = collectionView.bounds.width - insets.left - insets.right
         let tabViewAspectRatio = max(UX.cardMinimumPreviewAspectRatio, tabOverview.previewAspectRatio)
-        
-        let targetWidth = context.browserLayout.chromeMode == .phone
-        ? UX.phoneCardTargetWidth
-        : UX.padCardTargetWidth
-        let computedColumns = Int((availableWidth + UX.cardCollectionItemSpacing) / (targetWidth + UX.cardCollectionItemSpacing))
-        let columns = max(UX.minimumTabCardColumnCount, computedColumns)
-        
+        let isPhone = collectionView.traitCollection.userInterfaceIdiom == .phone
+        let computedColumns = Int((availableWidth + UX.cardCollectionItemSpacing) / (UX.padCardTargetWidth + UX.cardCollectionItemSpacing))
+        let columns = isPhone ? UX.phoneTabCardColumnCount : max(UX.minimumTabCardColumnCount, computedColumns)
+
         let totalSpacing = CGFloat(columns - 1) * UX.cardCollectionItemSpacing
-        let itemWidth = floor((availableWidth - totalSpacing) / CGFloat(columns))
-        let itemHeight = floor((itemWidth * tabViewAspectRatio) + UX.cardMetadataHeight)
+        let itemWidth = max(1, floor((availableWidth - totalSpacing) / CGFloat(columns)))
+        let naturalHeight = floor((itemWidth * tabViewAspectRatio) + UX.cardMetadataHeight)
+        let availableHeight = collectionView.bounds.height - insets.top - insets.bottom
+        let twoRowHeight = max(UX.phoneMinimumCardHeight, floor((availableHeight - UX.cardCollectionItemSpacing) / 2))
+        let itemHeight = isPhone ? min(naturalHeight, twoRowHeight) : naturalHeight
         return CGSize(width: itemWidth, height: itemHeight)
     }
     
