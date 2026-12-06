@@ -43,14 +43,17 @@ extension BrowserViewController {
         present(activityController, animated: true)
     }
     
-    func presentContentModal(_ rootViewController: UIViewController) {
+    func presentContentModal(
+        _ rootViewController: UIViewController,
+        presentationStyle: UIModalPresentationStyle = .pageSheet
+    ) {
         let navigationController = ContentModalNavigationController(
             rootViewController: rootViewController
         ) { [weak self] in
             self?.requestContentKeyboardFocus()
         }
         
-        navigationController.modalPresentationStyle = .pageSheet
+        navigationController.modalPresentationStyle = presentationStyle
         present(navigationController, animated: true)
     }
     
@@ -69,7 +72,10 @@ extension BrowserViewController {
         
         if browserLayout.interfaceIdiom == .phone {
             let section = accessiblePhoneLibrarySection(initialSection)
-            presentContentModal(makePhoneLibraryPage(section, startsEditingBookmarks: startsEditingBookmarks))
+            presentContentModal(
+                makePhoneLibraryPage(section, startsEditingBookmarks: startsEditingBookmarks),
+                presentationStyle: section == .downloads ? .fullScreen : .pageSheet
+            )
             return
         }
 
@@ -102,6 +108,10 @@ extension BrowserViewController {
             guard target == section else { return }
             if target == currentSection {
                 dismiss(animated: true)
+            } else if (target == .downloads) != (currentSection == .downloads) {
+                dismiss(animated: false) { [weak self] in
+                    self?.presentLibrary(initialSection: target)
+                }
             } else {
                 navigation.setViewControllers([makePhoneLibraryPage(target)], animated: false)
             }
@@ -141,7 +151,15 @@ extension BrowserViewController {
         }
         controller.title = section == .downloads ? NSLocalizedString("Download Manager", comment: "") : section.title
         let closeButton: UIBarButtonItem
-        if #available(iOS 26.0, *) {
+        if section == .downloads {
+            controller.navigationItem.largeTitleDisplayMode = .never
+            closeButton = UIBarButtonItem(
+                title: NSLocalizedString("Done", comment: ""),
+                style: .done,
+                target: self,
+                action: #selector(closePhoneLibrary)
+            )
+        } else if #available(iOS 26.0, *) {
             closeButton = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closePhoneLibrary))
         } else {
             closeButton = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(closePhoneLibrary))
