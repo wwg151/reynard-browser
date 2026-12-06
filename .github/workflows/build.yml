@@ -165,8 +165,19 @@ jobs:
               gh release upload "$tag" "$asset"
             fi
           else
-            gh release create "$tag" "$asset" \
+            # GITHUB_TOKEN cannot be granted the workflows permission, so GitHub refuses
+            # to create a release that targets a commit whose .github/workflows differs
+            # from the default branch. A tag that already exists stands in for the target.
+            if ! gh release create "$tag" "$asset" \
               --target "$GITHUB_SHA" \
               --title "Reynard dev (${GITHUB_SHA:0:7})" \
-              --notes "TrollStore build from commit ${GITHUB_SHA}."
+              --notes "TrollStore build from commit ${GITHUB_SHA}."; then
+              echo "Targeted release refused; tagging $GITHUB_SHA and retrying."
+              gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1 ||
+                gh api --method POST "repos/$GH_REPO/git/refs" \
+                  -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+              gh release create "$tag" "$asset" --verify-tag \
+                --title "Reynard dev (${GITHUB_SHA:0:7})" \
+                --notes "TrollStore build from commit ${GITHUB_SHA}."
+            fi
           fi
