@@ -13,14 +13,13 @@ final class FavoritesSectionViewController: UIViewController {
         static let titleBottomSpacing: CGFloat = 3
         static let titleFontSize: CGFloat = 22
         static let reorderMinimumPressDuration: TimeInterval = 0.25
-        static let contextMenuPresentationDelay: TimeInterval = 0.55
         static let reorderMovementThreshold: CGFloat = 8
         static let rowSpacing: CGFloat = 16
     }
     
     private enum ReorderState {
         case idle
-        case pending(cell: UICollectionViewCell, indexPath: IndexPath, startLocation: CGPoint, workItem: DispatchWorkItem)
+        case pending(cell: UICollectionViewCell, indexPath: IndexPath, startLocation: CGPoint)
         case active(cell: UICollectionViewCell)
     }
     
@@ -494,29 +493,17 @@ final class FavoritesSectionViewController: UIViewController {
                 return
             }
             setFavoriteCell(cell, lifted: true, animated: true)
-            let workItem = DispatchWorkItem { [weak self, weak cell] in
-                guard let self,
-                      let cell,
-                      case .pending(let pendingCell, _, _, _) = self.reorderState,
-                      pendingCell === cell else {
-                    return
-                }
-                
-                Haptics.prepareRigid()
-                Haptics.rigid()
-                self.presentFavoriteContextMenu(for: cell)
-            }
-            reorderState = .pending(cell: cell, indexPath: indexPath, startLocation: pressLocation, workItem: workItem)
-            DispatchQueue.main.asyncAfter(deadline: .now() + UX.contextMenuPresentationDelay, execute: workItem)
+            reorderState = .pending(cell: cell, indexPath: indexPath, startLocation: pressLocation)
+            Haptics.prepareRigid()
+            Haptics.rigid()
             
         case .changed:
-            if case .pending(let cell, let indexPath, let startLocation, let workItem) = reorderState {
+            if case .pending(let cell, let indexPath, let startLocation) = reorderState {
                 let movement = hypot(pressLocation.x - startLocation.x, pressLocation.y - startLocation.y)
                 guard movement >= UX.reorderMovementThreshold else {
                     return
                 }
                 
-                workItem.cancel()
                 if collectionView.beginInteractiveMovementForItem(at: indexPath) {
                     reorderState = .active(cell: cell)
                     collectionView.updateInteractiveMovementTargetPosition(pressLocation)
@@ -529,7 +516,14 @@ final class FavoritesSectionViewController: UIViewController {
             }
             
         case .ended:
-            finishFavoriteReordering(cancelled: false)
+            if case .pending(let cell, _, let startLocation) = reorderState {
+                finishFavoriteReordering(cancelled: false)
+                if hypot(pressLocation.x - startLocation.x, pressLocation.y - startLocation.y) < UX.reorderMovementThreshold {
+                    presentFavoriteContextMenu(for: cell)
+                }
+            } else {
+                finishFavoriteReordering(cancelled: false)
+            }
             
         default:
             finishFavoriteReordering(cancelled: true)
@@ -538,8 +532,7 @@ final class FavoritesSectionViewController: UIViewController {
     
     private func finishFavoriteReordering(cancelled: Bool) {
         switch reorderState {
-        case .pending(let cell, _, _, let workItem):
-            workItem.cancel()
+        case .pending(let cell, _, _):
             setFavoriteCell(cell, lifted: false, animated: true)
         case .active(let cell):
             cancelled ? collectionView.cancelInteractiveMovement() : collectionView.endInteractiveMovement()
