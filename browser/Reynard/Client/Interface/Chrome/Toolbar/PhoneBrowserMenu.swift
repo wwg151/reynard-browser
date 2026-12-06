@@ -319,7 +319,7 @@ final class PhoneMenuButton: UIControl {
         badge.isHidden = true
         glyph.addSubview(icon)
         glyph.addSubview(badge)
-        let stack = UIStackView(arrangedSubviews: [glyph, label])
+        let stack = UIStackView(arrangedSubviews: isTile ? [glyph, label] : [glyph])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 3

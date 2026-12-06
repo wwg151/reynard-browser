@@ -61,7 +61,7 @@ final class BottomToolbar: UIView {
 
     func setPhoneMenuOpen(_ open: Bool) {
         isPhoneMenuOpen = open
-        phoneMenu.isSelected = true
+        phoneMenu.isSelected = open
         phoneMenu.setTitle(NSLocalizedString("Phone Toolbar Menu", comment: "Short phone toolbar label"))
         phoneButtons.isHidden = open || hidesPhoneButtonsForLayout
     }
