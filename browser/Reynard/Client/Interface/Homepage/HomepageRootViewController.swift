@@ -40,6 +40,14 @@ final class HomepageRootViewController: UIViewController {
         return imageView
     }()
     
+    private let wallpaperBlurView: UIVisualEffectView = {
+        let view = UIVisualEffectView(effect: nil)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.isUserInteractionEnabled = false
+        view.isHidden = true
+        return view
+    }()
+
     private let scrollView: UIScrollView = {
         let scrollView = UIScrollView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -188,6 +196,7 @@ final class HomepageRootViewController: UIViewController {
     
     private func configureHierarchy() {
         view.addSubview(wallpaperImageView)
+        view.addSubview(wallpaperBlurView)
         view.addSubview(scrollView)
         scrollView.addSubview(sectionStackView)
         updateWallpaper()
@@ -202,6 +211,11 @@ final class HomepageRootViewController: UIViewController {
             wallpaperImageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             wallpaperImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             wallpaperImageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            wallpaperBlurView.topAnchor.constraint(equalTo: wallpaperImageView.topAnchor),
+            wallpaperBlurView.leadingAnchor.constraint(equalTo: wallpaperImageView.leadingAnchor),
+            wallpaperBlurView.trailingAnchor.constraint(equalTo: wallpaperImageView.trailingAnchor),
+            wallpaperBlurView.bottomAnchor.constraint(equalTo: wallpaperImageView.bottomAnchor),
             
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
@@ -305,12 +319,20 @@ final class HomepageRootViewController: UIViewController {
     }
     
     private func updateWallpaper() {
-        guard Prefs.HomepageSettings.showsWallpaper,
-              !contentMode.isDetached else {
-            wallpaperImageView.image = nil
-            return
+        let wallpaper = Prefs.HomepageSettings.showsWallpaper && !contentMode.isDetached
+            ? HomepageWallpaper.image : nil
+        let usesPhoneBackground = traitCollection.userInterfaceIdiom == .phone && !contentMode.isDetached
+        wallpaperImageView.image = wallpaper
+        view.backgroundColor = usesPhoneBackground && wallpaper == nil ? .secondarySystemBackground : .clear
+
+        if usesPhoneBackground && wallpaper != nil {
+            let usesLightText = HomepageWallpaper.foregroundColor(for: contentMode).isEqual(UIColor.white)
+            wallpaperBlurView.effect = UIBlurEffect(style: usesLightText ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+            wallpaperBlurView.isHidden = false
+        } else {
+            wallpaperBlurView.isHidden = true
+            wallpaperBlurView.effect = nil
         }
-        wallpaperImageView.image = HomepageWallpaper.image
     }
     
     // MARK: - Helpers
