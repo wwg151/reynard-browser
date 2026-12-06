@@ -575,6 +575,10 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         phoneMenu.updateNavigation(canShare: canShare)
     }
     
+    func updatePhoneBookmarkAvailability(_ canBookmark: Bool) {
+        phoneMenu.updateBookmarkAvailability(canBookmark)
+    }
+
     func updatePageActions(canUsePageTools: Bool, canShowReader: Bool, isBookmarked: Bool) {
         topToolbar.updatePageActions(
             canUsePageTools: canUsePageTools,

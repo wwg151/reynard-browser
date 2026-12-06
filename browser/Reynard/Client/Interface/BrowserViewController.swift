@@ -1211,6 +1211,7 @@ final class BrowserViewController: UIViewController {
         let readerMode = tabManager.selectedTab?.state.readerMode ?? ReaderModeState()
         let url = tabManager.selectedTab?.url.flatMap(URL.init(string:))
         
+        browserChrome.updatePhoneBookmarkAvailability(bookmarkablePageURL != nil)
         browserChrome.updatePageActions(
             canUsePageTools: url?.host != nil,
             canShowReader: readerMode.isReaderable || readerMode.isActive,

@@ -109,14 +109,27 @@ extension BrowserViewController {
         presentContentModal(settingsController)
     }
     
+    var bookmarkablePageURL: URL? {
+        guard let tab = tabManager.selectedTab,
+              !homepageOverlayCoordinator.isHomepageTab(tab),
+              tab.state.loadError == nil,
+              tab.state.displayState == .committed,
+              let url = tab.shareableURL,
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
     func presentBookmarkEditor(addToFavorites: Bool) {
-        guard let selectedTab = tabManager.selectedTab,
-              let urlString = selectedTab.url?.trimmingCharacters(in: .whitespacesAndNewlines),
-              let url = URL(string: urlString) else {
+        guard let selectedTab = tabManager.selectedTab, let url = bookmarkablePageURL else {
             return
         }
         
-        let title = selectedTab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pageTitle = selectedTab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = pageTitle.isEmpty ? (url.host ?? url.absoluteString) : pageTitle
         let bookmarkController: EditBookmarkViewController
         if addToFavorites {
             bookmarkController = EditBookmarkViewController(

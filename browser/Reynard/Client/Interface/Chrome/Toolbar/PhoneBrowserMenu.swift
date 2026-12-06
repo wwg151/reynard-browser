@@ -182,6 +182,7 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         tiles[.translate]?.isEnabled = false
         tiles[.translate]?.accessibilityHint = NSLocalizedString("Translation Not Available", comment: "Disabled phone menu item")
         updateNavigation(canShare: false)
+        updateBookmarkAvailability(false)
         updatePageActions(canUsePageTools: false, canShowReader: false, isBookmarked: false)
     }
 
@@ -220,8 +221,13 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     func updateNavigation(canShare: Bool) { tiles[.share]?.isEnabled = canShare }
 
+    func updateBookmarkAvailability(_ canBookmark: Bool) {
+        tiles[.addBookmark]?.isEnabled = canBookmark
+        tiles[.addToHomepage]?.isEnabled = canBookmark
+    }
+
     func updatePageActions(canUsePageTools: Bool, canShowReader: Bool, isBookmarked: Bool) {
-        for action: Action in [.addBookmark, .addToHomepage, .refresh, .fullscreen, .find, .zoom] {
+        for action: Action in [.refresh, .fullscreen, .find, .zoom] {
             tiles[action]?.isEnabled = canUsePageTools
         }
         tiles[.reader]?.isEnabled = canShowReader
