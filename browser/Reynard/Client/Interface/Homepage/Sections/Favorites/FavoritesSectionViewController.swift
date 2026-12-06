@@ -531,7 +531,11 @@ final class FavoritesSectionViewController: UIViewController {
                 finishFavoriteReordering(cancelled: false)
                 if hypot(pressLocation.x - startLocation.x, pressLocation.y - startLocation.y) < UX.reorderMovementThreshold {
                     if displaysHomepageShortcuts, case let .bookmark(bookmark)? = favoriteItem(for: cell) {
-                        presentHomepageShortcutActions(for: bookmark, sourceView: contextMenuAnchorView(for: cell))
+                        if traitCollection.userInterfaceIdiom == .phone {
+                            presentBookmarkEditor(for: bookmark)
+                        } else {
+                            presentHomepageShortcutActions(for: bookmark, sourceView: contextMenuAnchorView(for: cell))
+                        }
                     } else {
                         presentFavoriteContextMenu(for: cell)
                     }

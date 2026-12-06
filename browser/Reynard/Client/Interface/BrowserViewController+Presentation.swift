@@ -74,7 +74,7 @@ extension BrowserViewController {
             let section = accessiblePhoneLibrarySection(initialSection)
             presentContentModal(
                 makePhoneLibraryPage(section, startsEditingBookmarks: startsEditingBookmarks),
-                presentationStyle: section == .downloads ? .fullScreen : .pageSheet
+                presentationStyle: phoneLibraryPresentationStyle(for: section)
             )
             return
         }
@@ -108,7 +108,7 @@ extension BrowserViewController {
             guard target == section else { return }
             if target == currentSection {
                 dismiss(animated: true)
-            } else if (target == .downloads) != (currentSection == .downloads) {
+            } else if phoneLibraryPresentationStyle(for: target) != phoneLibraryPresentationStyle(for: currentSection) {
                 dismiss(animated: false) { [weak self] in
                     self?.presentLibrary(initialSection: target)
                 }
@@ -127,6 +127,10 @@ extension BrowserViewController {
         libraryController.toggleSection(section)
     }
     
+    private func phoneLibraryPresentationStyle(for section: LibrarySection) -> UIModalPresentationStyle {
+        section == .settings ? .pageSheet : .fullScreen
+    }
+
     private func accessiblePhoneLibrarySection(_ section: LibrarySection) -> LibrarySection {
         section == .history && tabManager.selectedTab?.isPrivate == true ? .bookmarks : section
     }
@@ -151,7 +155,7 @@ extension BrowserViewController {
         }
         controller.title = section == .downloads ? NSLocalizedString("Download Manager", comment: "") : section.title
         let closeButton: UIBarButtonItem
-        if section == .downloads {
+        if phoneLibraryPresentationStyle(for: section) == .fullScreen {
             controller.navigationItem.largeTitleDisplayMode = .never
             closeButton = UIBarButtonItem(
                 title: NSLocalizedString("Done", comment: ""),
