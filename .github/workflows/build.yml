@@ -128,3 +128,43 @@ jobs:
           name: Reynard-TrollStore.tipa
           path: dist/Reynard-TrollStore.tipa
           if-no-files-found: error
+
+  release:
+    name: Publish TrollStore TIPA to GitHub Releases
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: reynard-dev-release-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - name: Download TrollStore TIPA
+        uses: actions/download-artifact@v4
+        with:
+          name: Reynard-TrollStore.tipa
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          asset=dist/Reynard-TrollStore.tipa
+          test -s "$asset"
+          tag="dev-${GITHUB_SHA}"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq 'Reynard-TrollStore.tipa'; then
+              echo "Release $tag already has its TrollStore TIPA."
+            else
+              gh release upload "$tag" "$asset"
+            fi
+          else
+            gh release create "$tag" "$asset" \
+              --target "$GITHUB_SHA" \
+              --title "Reynard dev (${GITHUB_SHA:0:7})" \
+              --notes "TrollStore build from commit ${GITHUB_SHA}."
+          fi
