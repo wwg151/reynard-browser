@@ -13,14 +13,15 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
     
     func refreshAddressBar() {
         let selectedTab = tabManager.selectedTab
+        let isHomepage = selectedTab.map { homepageOverlayCoordinator.isHomepageTab($0) } == true
         let displayText: String?
-        if case let .pending(text) = selectedTab?.state.displayState {
+        if !isHomepage, case let .pending(text) = selectedTab?.state.displayState {
             displayText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         } else {
             displayText = nil
         }
         
-        let selectedURL = selectedTab?.url
+        let selectedURL = isHomepage ? nil : selectedTab?.url
         let hasDisplayText = displayText?.isEmpty == false
         let hasSelectedURL = selectedURL?.isEmpty == false
         browserChrome.setAddressBarText(
