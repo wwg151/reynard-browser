@@ -12,6 +12,7 @@ xcuserdata/
 # AI agent stuff
 AGENTS.md
 .agents
+luros-project.json
 
 # Research stuff
 research/
