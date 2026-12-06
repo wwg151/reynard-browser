@@ -111,9 +111,7 @@ nonisolated private enum BookmarkHTMLWriter {
                 try writer.append("<DT><A HREF=\"\(escaped(urlString))\"\(dateAttribute)>\(title)</A>\n".utf8)
                 bookmarkCount += 1
             } else {
-                let attributes = node.guid == "favorites___" ?
-                " ID=\"BookmarksBar\" PERSONAL_TOOLBAR_FOLDER=\"true\"" : ""
-                try writer.append("<DT><H3\(attributes)\(dateAttribute)>\(title)</H3>\n<DL><p>\n".utf8)
+                try writer.append("<DT><H3\(dateAttribute)>\(title)</H3>\n<DL><p>\n".utf8)
                 folders.append(node.guid)
                 for child in (children[node.guid] ?? []).reversed() {
                     pending.append(child)

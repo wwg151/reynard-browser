@@ -249,7 +249,7 @@ final class FavoritesSectionViewController: UIViewController {
     }
     
     private func currentFavoriteItems() -> [BookmarkContentSnapshot] {
-        guard folder == nil,
+        guard showsSectionTitle, folder == nil,
               !showsExpandedFavorites else {
             return allFavoriteItems
         }

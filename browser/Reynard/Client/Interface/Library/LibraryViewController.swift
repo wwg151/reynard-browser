@@ -189,7 +189,7 @@ final class LibraryViewController: UITabBarController, UITabBarControllerDelegat
     @objc private func markSettingsUpdateAvailable() {
         viewControllers?.first { viewController in
             viewController.tabBarItem.tag == LibrarySection.settings.rawValue
-        }?.tabBarItem.badgeValue = ""
+        }?.tabBarItem.badgeValue = BrowserUpdates.shared.hasUpdate ? "" : nil
     }
 }
 

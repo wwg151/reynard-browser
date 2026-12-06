@@ -289,7 +289,7 @@ final class HomepageRootViewController: UIViewController {
             let viewController = FavoritesSectionViewController(
                 bookmarkStore: bookmarkStore,
                 folder: folder,
-                showsSectionTitle: folder == nil
+                showsSectionTitle: folder == nil && traitCollection.userInterfaceIdiom != .phone
             )
             viewController.delegate = delegate
             viewController.setContentMode(contentMode)

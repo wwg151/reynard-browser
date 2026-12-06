@@ -44,6 +44,9 @@ final class SettingsViewController: SettingsTableViewController {
     private let dataManagementSection = DataManagementSettingsSection()
     private let advancedSection = AdvancedSettingsSection()
     private let aboutSection = AboutSettingsSection()
+    private var isSettingsVisible = false
+    private var awaitsManualUpdateCheck = false
+    private var lastShownUpdateTag: String?
     
     private var allowUpdate: Bool {
         let unsandboxed = getEntitlementValue("com.apple.private.security.no-sandbox")
@@ -80,7 +83,7 @@ final class SettingsViewController: SettingsTableViewController {
         super.viewDidLoad()
         observeJITMode()
         NotificationCenter.default.addObserver(
-            self, selector: #selector(reloadUpdates), name: .appUpdateAvailable, object: nil
+            self, selector: #selector(reloadUpdates), name: BrowserUpdates.checkDidChange, object: nil
         )
         jitSection.refreshDisplayedState()
     }
@@ -91,6 +94,17 @@ final class SettingsViewController: SettingsTableViewController {
         tableView.reloadData()
     }
     
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        isSettingsVisible = true
+        showUpdateSectionIfNeeded(animated: false)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        isSettingsVisible = false
+    }
+
     // MARK: - Table Data Source
     
     override func numberOfSections(in tableView: UITableView) -> Int {
@@ -159,7 +173,7 @@ final class SettingsViewController: SettingsTableViewController {
     // MARK: - Table Delegate
     
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        defer { tableView.deselectRow(at: indexPath, animated: true) }
+        tableView.deselectRow(at: indexPath, animated: true)
         guard displayedSections.indices.contains(indexPath.section) else {
             return
         }
@@ -178,7 +192,12 @@ final class SettingsViewController: SettingsTableViewController {
         case .advanced:
             advancedSection.selectRow(at: indexPath.row, from: self)
         case .about:
-            aboutSection.selectRow(at: indexPath.row, from: self)
+            if aboutSection.isUpdateCheckRow(at: indexPath.row) {
+                awaitsManualUpdateCheck = true
+                BrowserUpdates.shared.fetchUpdates()
+            } else {
+                aboutSection.selectRow(at: indexPath.row, from: self)
+            }
         }
     }
     
@@ -216,7 +235,34 @@ final class SettingsViewController: SettingsTableViewController {
     }
 
     @objc private func reloadUpdates() {
+        let updates = BrowserUpdates.shared
+        let finished = updates.checkState != .checking
+        if updates.latestRelease == nil || (awaitsManualUpdateCheck && updates.checkState == .available) {
+            lastShownUpdateTag = nil
+        }
+        if finished {
+            awaitsManualUpdateCheck = false
+        }
         tableView.reloadData()
+        if finished {
+            showUpdateSectionIfNeeded(animated: true)
+        }
+    }
+
+    private func showUpdateSectionIfNeeded(animated: Bool) {
+        guard isSettingsVisible,
+              let tag = BrowserUpdates.shared.latestRelease?.tagName,
+              tag != lastShownUpdateTag,
+              let section = displayedSections.firstIndex(of: .updates) else { return }
+
+        tableView.layoutIfNeeded()
+        let sectionTop = tableView.rect(forSection: section).minY
+        let insets = tableView.adjustedContentInset
+        let minY = -insets.top
+        let maxY = max(minY, tableView.contentSize.height - tableView.bounds.height + insets.bottom)
+        lastShownUpdateTag = tag
+        let adjustedY = min(maxY, max(minY, sectionTop - insets.top))
+        tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: adjustedY), animated: animated)
     }
     
     // MARK: - View Setup
@@ -242,13 +288,13 @@ final class SettingsViewController: SettingsTableViewController {
     
     @objc private func revealExperimentalFeatures(_ gestureRecognizer: UITapGestureRecognizer) {
         guard gestureRecognizer.state == .ended,
-              aboutSection.revealExperimentalFeatures(),
+              let row = aboutSection.revealExperimentalFeatures(),
               let section = displayedSections.firstIndex(of: .about) else {
             return
         }
         
         tableView.insertRows(
-            at: [IndexPath(row: 0, section: section)],
+            at: [IndexPath(row: row, section: section)],
             with: .automatic
         )
     }

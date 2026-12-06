@@ -61,30 +61,64 @@ final class BrowserUpdates: NSObject {
             try? FileManager.default.removeItem(at: docs.appendingPathComponent("Reynard.ipa"))
         }
 
-        fetchUpdates()
+        fetchUpdates(notifyStart: false)
     }
 
-    private func fetchUpdates() {
+    enum CheckState {
+        case idle, checking, upToDate, available, failed
+    }
+
+    static let checkDidChange = Notification.Name("Settings.AppUpdateCheckDidChange")
+    private(set) var checkState: CheckState = .idle
+
+    func fetchUpdates(notifyStart: Bool = true) {
+        guard checkState != .checking else { return }
+        checkState = .checking
+        if notifyStart { NotificationCenter.default.post(name: Self.checkDidChange, object: nil) }
         guard let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
-              (7...40).contains(installed.count), Self.isHexSHA(installed) else { return }
+              (7...40).contains(installed.count), Self.isHexSHA(installed) else {
+            finish(.failed)
+            return
+        }
 
         let latestURL = Self.apiURL.appendingPathComponent("releases/latest")
         Self.fetch(Release.self, from: latestURL) { [weak self] release in
             guard let release, let commit = release.commit,
-                  release.asset(named: "Reynard-TrollStore.tipa") != nil,
-                  !commit.hasPrefix(installed.lowercased()) else { return }
+                  release.asset(named: "Reynard-TrollStore.tipa") != nil else {
+                self?.finish(.failed)
+                return
+            }
+            if commit.hasPrefix(installed.lowercased()) {
+                self?.finish(.upToDate)
+                return
+            }
 
             // A release can finish after a more recent build. Only offer descendants of the installed build.
             let comparisonURL = Self.apiURL.appendingPathComponent("compare")
                 .appendingPathComponent("\(installed.lowercased())...\(commit)")
             Self.fetch(Comparison.self, from: comparisonURL) { [weak self] comparison in
-                guard comparison?.status == "ahead" else { return }
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.latestRelease = release
-                    NotificationCenter.default.post(name: .appUpdateAvailable, object: nil)
+                switch comparison?.status {
+                case "ahead": self?.finish(.available, release: release)
+                case "behind", "identical": self?.finish(.upToDate)
+                default: self?.finish(.failed)
                 }
             }
+        }
+    }
+
+    private func finish(_ state: CheckState, release: Release? = nil) {
+        DispatchQueue.main.async {
+            if let release, self.latestRelease?.tagName != release.tagName {
+                self.latestRelease = release
+                self.cachedReleaseNotes = nil
+                NotificationCenter.default.post(name: .appUpdateAvailable, object: nil)
+            } else if state == .upToDate, self.latestRelease != nil {
+                self.latestRelease = nil
+                self.cachedReleaseNotes = nil
+                NotificationCenter.default.post(name: .appUpdateAvailable, object: nil)
+            }
+            self.checkState = state
+            NotificationCenter.default.post(name: Self.checkDidChange, object: nil)
         }
     }
 

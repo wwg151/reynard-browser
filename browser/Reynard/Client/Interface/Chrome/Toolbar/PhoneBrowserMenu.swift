@@ -355,7 +355,26 @@ final class PhoneMenuButton: UIControl {
     override var isHighlighted: Bool { didSet { updateAppearance() } }
 
     func setTitle(_ title: String) { label.text = title; accessibilityLabel = title }
-    func setSymbol(_ symbol: String) { icon.image = UIImage(systemName: symbol) }
+    func setSymbol(_ symbol: String) {
+        if !isTile && symbol == "line.3.horizontal" {
+            icon.image = Self.menuGlyph
+        } else {
+            icon.image = UIImage(systemName: symbol)
+        }
+    }
+
+    private static let menuGlyph = UIGraphicsImageRenderer(size: CGSize(width: 23, height: 23)).image { context in
+        let cg = context.cgContext
+        cg.setStrokeColor(UIColor.black.cgColor)
+        cg.setLineWidth(1.6)
+        cg.setLineCap(.round)
+        let lineCenters: [CGFloat] = [3.5, 11.5, 19.5]
+        for y in lineCenters {
+            cg.move(to: CGPoint(x: 3.5, y: y))
+            cg.addLine(to: CGPoint(x: 19.5, y: y))
+        }
+        cg.strokePath()
+    }.withRenderingMode(.alwaysTemplate)
 
     func setCount(_ count: Int) {
         badge.isHidden = false

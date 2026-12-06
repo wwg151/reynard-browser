@@ -10,6 +10,7 @@ import UIKit
 
 final class AboutSettingsSection {
     enum Row: CaseIterable {
+        case checkForUpdates
         case experimentalFeatures
         case appVersion
         case engineVersion
@@ -30,12 +31,14 @@ final class AboutSettingsSection {
         return displayedRows.count
     }
     
-    func revealExperimentalFeatures() -> Bool {
-        guard !showsExperimentalFeatures else {
-            return false
-        }
+    func revealExperimentalFeatures() -> Int? {
+        guard !showsExperimentalFeatures else { return nil }
         showsExperimentalFeatures = true
-        return true
+        return displayedRows.firstIndex(of: .experimentalFeatures)
+    }
+
+    func isUpdateCheckRow(at index: Int) -> Bool {
+        displayedRows.indices.contains(index) && displayedRows[index] == .checkForUpdates
     }
     
     func isAppVersionRow(at index: Int) -> Bool {
@@ -49,6 +52,8 @@ final class AboutSettingsSection {
         }
         
         switch displayedRows[index] {
+        case .checkForUpdates:
+            return updateCheckCell()
         case .experimentalFeatures:
             return SettingsViewUtils.disclosureCell(title: "Experimental Features")
         case .appVersion:
@@ -94,9 +99,26 @@ final class AboutSettingsSection {
             return URL(string: "https://buymeacoffee.com/hnimnot")
         case .githubProfile:
             return URL(string: "https://github.com/minh-ton")
-        case .experimentalFeatures, .appVersion, .engineVersion:
+        case .checkForUpdates, .experimentalFeatures, .appVersion, .engineVersion:
             return nil
         }
+    }
+
+    private func updateCheckCell() -> UITableViewCell {
+        let state = BrowserUpdates.shared.checkState
+        let cell = SettingsTableViewCell(style: .value1, reuseIdentifier: nil)
+        cell.textLabel?.text = NSLocalizedString("Check for Updates", comment: "About settings action")
+        cell.detailTextLabel?.textColor = .secondaryLabel
+        switch state {
+        case .idle: break
+        case .checking: cell.detailTextLabel?.text = NSLocalizedString("Checking for Updates…", comment: "About settings status")
+        case .upToDate: cell.detailTextLabel?.text = NSLocalizedString("Up to Date", comment: "About settings status")
+        case .available: cell.detailTextLabel?.text = NSLocalizedString("Update Available", comment: "")
+        case .failed: cell.detailTextLabel?.text = NSLocalizedString("Update Check Failed", comment: "About settings status")
+        }
+        cell.selectionStyle = state == .checking ? .none : .default
+        cell.accessibilityTraits.insert(.button)
+        return cell
     }
     
     private func valueCell(title: String, value: String) -> UITableViewCell {

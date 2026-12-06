@@ -96,10 +96,8 @@ nonisolated final class BookmarkDataStorage {
             let existing: String?
             
             switch item.specialFolder {
-            case .bookmarks:
+            case .bookmarks, .favorites:
                 existing = "root________"
-            case .favorites:
-                existing = folderTitles["favorites___"] != nil ? "favorites___" : nil
             case nil:
                 existing = matches[match]
             }
@@ -115,7 +113,7 @@ nonisolated final class BookmarkDataStorage {
                 continue
             }
             
-            let guid = item.specialFolder == .favorites ? "favorites___" : UUID().uuidString.lowercased()
+            let guid = UUID().uuidString.lowercased()
             let date = item.dateAdded ?? now
             let insert = try statement(
                 """

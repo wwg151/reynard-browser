@@ -107,6 +107,7 @@ final class BookmarkStore {
             configureDatabaseLocked()
             createSchemaLocked()
             ensureRootFolderLocked()
+            migrateLegacyFavoritesLocked()
         }
     }
     
@@ -617,6 +618,35 @@ final class BookmarkStore {
         )
     }
     
+    private func migrateLegacyFavoritesLocked() {
+        let legacy = Constants.favoritesFolderGUID
+        let root = Constants.rootFolderGUID
+        guard folderRecordLocked(guid: legacy) != nil, beginTransactionLocked() else { return }
+
+        let oldPlacement = placementLocked(childGUID: legacy)
+        // Keep the original GUIDs so homepage shortcuts and nested folders remain linked.
+        let moveChildren = """
+        UPDATE bookmarks SET parentid = '\(root)', parentName = '\(Constants.rootFolderTitle)'
+        WHERE parentid = '\(legacy)';
+        """
+        let nextIndex = nextChildIndexLocked(parentGUID: root)
+        let movePlacements = """
+        UPDATE bookmark_structure SET parent = '\(root)', idx = idx + \(nextIndex)
+        WHERE parent = '\(legacy)';
+        """
+        guard executeLocked(moveChildren), executeLocked(movePlacements),
+              deleteNodeLocked(guid: legacy, expectedType: .folder) else {
+            rollbackTransactionLocked()
+            return
+        }
+        if let oldPlacement,
+           !compactStructureIndicesLocked(parentGUID: oldPlacement.parentGUID, afterRemovingIndex: oldPlacement.index) {
+            rollbackTransactionLocked()
+            return
+        }
+        if !commitTransactionLocked() { rollbackTransactionLocked() }
+    }
+
     // MARK: - Search
     
     private func searchBookmarksPrefixLocked(matching query: String, limit: Int) -> [BookmarkSnapshot] {
