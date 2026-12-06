@@ -1,6 +1,9 @@
 name: Build Reynard
 
 on:
+  push:
+    branches:
+      - dev
   workflow_call:
     inputs:
       checkout_ref:
