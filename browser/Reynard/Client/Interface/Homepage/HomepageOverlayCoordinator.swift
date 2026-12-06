@@ -418,6 +418,21 @@ extension HomepageOverlayCoordinator: HomepageSectionDelegate {
         homepageViewController.showFolder(folder)
     }
     
+    var canPullHomepageToSearch: Bool {
+        guard let delegate, !delegate.isHomepageTabOverviewPresented,
+              let tab = tabManager.selectedTab, isHomepageTab(tab) else {
+            return false
+        }
+
+        return overlayCoordinator.isPresented(.homepage, on: .embedded) &&
+            browserChrome.canFocusAddressBarFromHomepage
+    }
+
+    func homepageDidPullToSearch() {
+        guard canPullHomepageToSearch else { return }
+        _ = browserChrome.addressBar.becomeFirstResponder()
+    }
+
     func homepageDidStartScrolling() {
         guard overlayCoordinator.beginAddressBarScrollDismissal(for: .homepage) else {
             return

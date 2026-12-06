@@ -103,6 +103,11 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         phoneMenu.updateModes(isDesktop: isDesktop, isDark: isDark, blocksImages: blocksImages)
     }
 
+    var canFocusAddressBarFromHomepage: Bool {
+        usesPhoneMenu && state?.presentation == .browsing && state?.search == .inactive &&
+            phoneMenu.isHidden && !addressBar.isEditingText
+    }
+
     func updatePhoneTabCount(_ count: Int) { bottomToolbar.setPhoneTabCount(count) }
 
     func dismissPhoneMenu(restoreFocus: Bool = false) {

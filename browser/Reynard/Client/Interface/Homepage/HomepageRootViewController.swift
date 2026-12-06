@@ -32,6 +32,9 @@ final class HomepageRootViewController: UIViewController {
     private var sectionViewControllers: [HomepageSection: UIViewController] = [:]
     private var sectionStackWidthConstraint: NSLayoutConstraint?
     
+    private var startedSearchPullAtTop = false
+    private let searchPullThreshold: CGFloat = 72
+
     private let wallpaperImageView: UIImageView = {
         let imageView = UIImageView()
         imageView.translatesAutoresizingMaskIntoConstraints = false
@@ -407,6 +410,24 @@ final class HomepageRootViewController: UIViewController {
 
 extension HomepageRootViewController: UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        let top = -scrollView.adjustedContentInset.top
+        startedSearchPullAtTop = folder == nil && scrollView.contentOffset.y <= top + 1 &&
+            delegate?.canPullHomepageToSearch == true
         delegate?.homepageDidStartScrolling()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate _: Bool) {
+        let startedAtTop = startedSearchPullAtTop
+        startedSearchPullAtTop = false
+        let pan = scrollView.panGestureRecognizer
+        let drag = pan.translation(in: view)
+        guard startedAtTop, pan.state != .cancelled, pan.state != .failed,
+              drag.y >= searchPullThreshold, drag.y >= abs(drag.x) * 1.5,
+              scrollView.contentOffset.y < -scrollView.adjustedContentInset.top else { return }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.viewIfLoaded?.window != nil else { return }
+            self.delegate?.homepageDidPullToSearch()
+        }
     }
 }
