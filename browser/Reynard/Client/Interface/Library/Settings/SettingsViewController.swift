@@ -79,6 +79,9 @@ final class SettingsViewController: SettingsTableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         observeJITMode()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(reloadUpdates), name: .appUpdateAvailable, object: nil
+        )
         jitSection.refreshDisplayedState()
     }
     
@@ -101,7 +104,7 @@ final class SettingsViewController: SettingsTableViewController {
         
         switch displayedSections[section] {
         case .updates:
-            return updatesSection.rowCount(allowUpdate: allowUpdate)
+            return updatesSection.rowCount
         case .jit:
             return jitSection.rowCount
         case .general:
@@ -192,7 +195,7 @@ final class SettingsViewController: SettingsTableViewController {
         }
         
         switch displayedSections[section] {
-        case .updates where !allowUpdate:
+        case .updates where !updatesSection.canInstallUpdate(allowUpdate: allowUpdate):
             return updatesSection.unsupportedUpdatesFooterView()
         case .updates where updatesSection.installedThroughTrollStore:
             return updatesSection.trollStoreFooterView()
@@ -209,7 +212,11 @@ final class SettingsViewController: SettingsTableViewController {
             return UITableView.automaticDimension
         }
         
-        return updatesSection.rowHeight(at: indexPath.row, allowUpdate: allowUpdate, in: tableView)
+        return updatesSection.rowHeight(at: indexPath.row, in: tableView)
+    }
+
+    @objc private func reloadUpdates() {
+        tableView.reloadData()
     }
     
     // MARK: - View Setup

@@ -18,9 +18,7 @@ final class UpdatesSettingsSection {
         case updateNow
     }
     
-    func rowCount(allowUpdate: Bool) -> Int {
-        return displayedRows(allowUpdate: allowUpdate).count
-    }
+    var rowCount: Int { Row.allCases.count }
     
     var installedThroughTrollStore: Bool {
         let trollStoreMarkerPath = Bundle.main.bundlePath + "/../_TrollStore"
@@ -35,8 +33,8 @@ final class UpdatesSettingsSection {
     private var activeUpdateTask: URLSessionDownloadTask?
     private var updateProgressObservation: NSKeyValueObservation?
     
-    func rowHeight(at index: Int, allowUpdate: Bool, in tableView: UITableView) -> CGFloat {
-        let rows = displayedRows(allowUpdate: allowUpdate)
+    func rowHeight(at index: Int, in tableView: UITableView) -> CGFloat {
+        let rows = Row.allCases
         guard rows.indices.contains(index) else {
             return UITableView.automaticDimension
         }
@@ -53,7 +51,7 @@ final class UpdatesSettingsSection {
     }
     
     func cell(at index: Int, allowUpdate: Bool, tintColor: UIColor?) -> UITableViewCell {
-        let rows = displayedRows(allowUpdate: allowUpdate)
+        let rows = Row.allCases
         guard rows.indices.contains(index) else {
             return UITableViewCell()
         }
@@ -62,7 +60,10 @@ final class UpdatesSettingsSection {
         case .releaseNotes:
             return UpdateReleaseNotesCell()
         case .updateNow:
-            let cell = SettingsViewUtils.actionCell(title: NSLocalizedString("Update Now", comment: ""), tintColor: tintColor)
+            let title = canInstallUpdate(allowUpdate: allowUpdate)
+                ? NSLocalizedString("Update Now", comment: "")
+                : NSLocalizedString("Download", comment: "")
+            let cell = SettingsViewUtils.actionCell(title: title, tintColor: tintColor)
             cell.textLabel?.textAlignment = .center
             return cell
         }
@@ -102,53 +103,42 @@ final class UpdatesSettingsSection {
     }
     
     func selectRow(at index: Int, allowUpdate: Bool, from viewController: UIViewController) {
-        let rows = displayedRows(allowUpdate: allowUpdate)
-        guard rows.indices.contains(index), rows[index] == .updateNow else {
+        let rows = Row.allCases
+        guard rows.indices.contains(index), rows[index] == .updateNow,
+              let release = BrowserUpdates.shared.latestRelease else { return }
+        guard allowUpdate, let asset = release.asset(named: updateAssetName) else {
+            LibrarySharedUtils.openLinkInBrowser(release.pageURL.absoluteString, from: viewController)
             return
         }
-        beginUpdate(from: viewController)
+        beginUpdate(release: release, asset: asset, from: viewController)
     }
-    
-    private func displayedRows(allowUpdate: Bool) -> [Row] {
-        guard allowUpdate else {
-            return [.releaseNotes]
-        }
-        return Row.allCases
+
+    func canInstallUpdate(allowUpdate: Bool) -> Bool {
+        allowUpdate && BrowserUpdates.shared.latestRelease?.asset(named: updateAssetName) != nil
     }
-    
-    private func beginUpdate(from viewController: UIViewController) {
-        guard let updateFeedData = BrowserUpdates.shared.sourceData,
-              let updateFeed = try? JSONSerialization.jsonObject(with: updateFeedData) as? [String: Any],
-              let appEntries = updateFeed["apps"] as? [[String: Any]],
-              let appEntry = appEntries.first,
-              let versions = appEntry["versions"] as? [[String: Any]],
-              let latestEntry = versions.first,
-              let packageURLString = latestEntry["downloadURL"] as? String,
-              let packageURL = URL(string: packageURLString) else {
-            AlertPresenter.show(title: NSLocalizedString("Update Unavailable", comment: ""), message: NSLocalizedString("Could not retrieve the download URL.", comment: ""), in: viewController.view.window)
-            return
-        }
-        
-        let expectedSize = latestEntry["size"] as? Int
+
+    private var updateAssetName: String {
+        guard installedThroughTrollStore else { return "Reynard.ipa" }
+        return isJailbreakBuild ? "Reynard-Jailbroken.ipa" : "Reynard-TrollStore.tipa"
+    }
+
+    private func beginUpdate(release: BrowserUpdates.Release, asset: BrowserUpdates.Release.Asset, from viewController: UIViewController) {
+        let packageURL = release.downloadURL(for: asset)
         if installedThroughTrollStore {
-            let packageFileName = isJailbreakBuild ? "Reynard-Jailbroken.ipa" : "Reynard-TrollStore.tipa"
-            let trollStorePackageURLString = packageURLString.replacingOccurrences(
-                of: "Reynard.ipa",
-                with: packageFileName
-            )
-            let encodedPackageURLString = trollStorePackageURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ??
-            trollStorePackageURLString
-            
-            if let schemeURL = URL(string: "apple-magnifier://install?url=" + encodedPackageURLString),
-               UIApplication.shared.canOpenURL(schemeURL) {
+            var components = URLComponents()
+            components.scheme = "apple-magnifier"
+            components.host = "install"
+            components.queryItems = [URLQueryItem(name: "url", value: packageURL.absoluteString)]
+            if let schemeURL = components.url, UIApplication.shared.canOpenURL(schemeURL) {
                 UIApplication.shared.open(schemeURL)
-                return
+            } else {
+                LibrarySharedUtils.openLinkInBrowser(release.pageURL.absoluteString, from: viewController)
             }
         } else {
             downloadUpdate(
                 from: packageURL,
-                fileName: "Reynard.ipa",
-                expectedSize: expectedSize,
+                fileName: asset.name,
+                expectedSize: asset.size,
                 message: NSLocalizedString("When the download finishes, choose the app that you used to sideload Reynard in the share sheet to install the update.", comment: ""),
                 viewController: viewController
             )

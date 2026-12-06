@@ -9,71 +9,101 @@ import Foundation
 
 final class BrowserUpdates: NSObject {
     static let shared = BrowserUpdates()
-    
-    private(set) var hasUpdate: Bool = false
-    private(set) var latestVersion: String = ""
-    private(set) var sourceData: Data?
+
+    struct Release: Decodable {
+        struct Asset: Decodable {
+            let name: String
+            let size: Int
+            let state: String
+        }
+
+        let tagName: String
+        let body: String?
+        let assets: [Asset]
+
+        fileprivate var commit: String? {
+            guard tagName.hasPrefix("dev-") else { return nil }
+            let sha = String(tagName.dropFirst(4))
+            return sha.count == 40 && BrowserUpdates.isHexSHA(sha) ? sha : nil
+        }
+
+        var version: String { "dev-\(tagName.dropFirst(4).prefix(7))" }
+
+        var pageURL: URL {
+            BrowserUpdates.releasesURL.appendingPathComponent("tag").appendingPathComponent(tagName)
+        }
+
+        func asset(named name: String) -> Asset? {
+            assets.first { $0.name == name && $0.state == "uploaded" && $0.size > 0 }
+        }
+
+        func downloadURL(for asset: Asset) -> URL {
+            BrowserUpdates.releasesURL.appendingPathComponent("download")
+                .appendingPathComponent(tagName).appendingPathComponent(asset.name)
+        }
+    }
+
+    private struct Comparison: Decodable {
+        let status: String
+    }
+
+    private static let apiURL = URL(string: "https://api.github.com/repos/wwg151/reynard-browser")!
+    private static let releasesURL = URL(string: "https://github.com/wwg151/reynard-browser/releases")!
+
+    private(set) var latestRelease: Release?
+    var hasUpdate: Bool { latestRelease != nil }
     var cachedReleaseNotes: NSAttributedString?
-    
-    private static let sourceURL = "https://github.com/minh-ton/reynard-browser/releases/download/0.0.1-a1/source.json"
+
     private override init() {
         super.init()
-        
-        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let sideloadIPA = docs.appendingPathComponent("Reynard.ipa")
-        try? FileManager.default.removeItem(at: sideloadIPA)
-        
+
+        if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            try? FileManager.default.removeItem(at: docs.appendingPathComponent("Reynard.ipa"))
+        }
+
         fetchUpdates()
     }
-    
+
     private func fetchUpdates() {
-        DispatchQueue.global(qos: .background).async {
-            guard let url = URL(string: Self.sourceURL),
-                  let data = try? Data(contentsOf: url) else { return }
-            
-            self.sourceData = data
-            
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let apps = json["apps"] as? [[String: Any]],
-                  let firstApp = apps.first,
-                  let versions = firstApp["versions"] as? [[String: Any]],
-                  let latestEntry = versions.first,
-                  let latestVersionStr = latestEntry["version"] as? String,
-                  let latestDateStr = latestEntry["date"] as? String else { return }
-            
-            let currentVersionStr = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0").replacingOccurrences(of: "-dev", with: "")
-            
-            let versionIsNewer = Self.isVersion(latestVersionStr, greaterThan: currentVersionStr)
-            guard versionIsNewer else { return }
-            
-            let formatter = ISO8601DateFormatter()
-            guard let latestDate = formatter.date(from: latestDateStr) else { return }
-            
-            if let currentEntry = versions.first(where: { ($0["version"] as? String) == currentVersionStr }),
-               let currentDateStr = currentEntry["date"] as? String,
-               let currentDate = formatter.date(from: currentDateStr) {
-                guard currentDate < latestDate else { return }
-            }
-            
-            DispatchQueue.main.async {
-                self.hasUpdate = true
-                self.latestVersion = latestVersionStr
-                NotificationCenter.default.post(name: .appUpdateAvailable, object: nil)
+        guard let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              (7...40).contains(installed.count), Self.isHexSHA(installed) else { return }
+
+        let latestURL = Self.apiURL.appendingPathComponent("releases/latest")
+        Self.fetch(Release.self, from: latestURL) { [weak self] release in
+            guard let release, let commit = release.commit,
+                  release.asset(named: "Reynard-TrollStore.tipa") != nil,
+                  !commit.hasPrefix(installed.lowercased()) else { return }
+
+            // A release can finish after a more recent build. Only offer descendants of the installed build.
+            let comparisonURL = Self.apiURL.appendingPathComponent("compare")
+                .appendingPathComponent("\(installed.lowercased())...\(commit)")
+            Self.fetch(Comparison.self, from: comparisonURL) { [weak self] comparison in
+                guard comparison?.status == "ahead" else { return }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.latestRelease = release
+                    NotificationCenter.default.post(name: .appUpdateAvailable, object: nil)
+                }
             }
         }
     }
-    
-    private static func isVersion(_ v1: String, greaterThan v2: String) -> Bool {
-        let parts1 = v1.split(separator: ".").compactMap { Int($0) }
-        let parts2 = v2.split(separator: ".").compactMap { Int($0) }
-        
-        let maxCount = max(parts1.count, parts2.count)
-        for i in 0..<maxCount {
-            let p1 = i < parts1.count ? parts1[i] : 0
-            let p2 = i < parts2.count ? parts2[i] : 0
-            if p1 > p2 { return true }
-            if p1 < p2 { return false }
-        }
-        return false
+
+    private static func isHexSHA(_ value: String) -> Bool {
+        value.utf8.allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
+    }
+
+    private static func fetch<T: Decodable>(_ type: T.Type, from url: URL, completion: @escaping (T?) -> Void) {
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            guard let response = response as? HTTPURLResponse, response.statusCode == 200,
+                  let data else {
+                completion(nil)
+                return
+            }
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            completion(try? decoder.decode(type, from: data))
+        }.resume()
     }
 }
