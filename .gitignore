@@ -16,6 +16,7 @@ luros-project.json
 
 # Research stuff
 research/
+/reynard-alook-design.svg
 
 # Build artifacts
 dist/
