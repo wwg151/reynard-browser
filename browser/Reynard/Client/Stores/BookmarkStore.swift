@@ -338,7 +338,9 @@ final class BookmarkStore {
     }
     
     @discardableResult
-    func updateBookmark(guid: String, title: String, url: URL, parentGUID: String? = nil) -> BookmarkSnapshot? {
+    func updateBookmark(
+        guid: String, title: String, url: URL, parentGUID: String? = nil, removeFromHomepage: Bool = false
+    ) -> BookmarkSnapshot? {
         let normalizedTitle = bookmarkTitle(title, fallbackURL: url)
         guard URLUtils.isAbsoluteURL(url), !normalizedTitle.isEmpty else {
             return nil
@@ -372,7 +374,8 @@ final class BookmarkStore {
                 }
             }
             
-            guard updateBookmarkLocked(guid: guid, title: normalizedTitle, url: url, parentGUID: parent.guid, parentName: parent.title) else {
+            guard updateBookmarkLocked(guid: guid, title: normalizedTitle, url: url, parentGUID: parent.guid, parentName: parent.title),
+                  !removeFromHomepage || writeHomepageShortcutLocked("DELETE FROM homepage_shortcuts WHERE guid = ?;", guid: guid) else {
                 rollbackTransactionLocked()
                 return nil
             }

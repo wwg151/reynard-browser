@@ -421,7 +421,9 @@ final class FavoritesSectionViewController: UIViewController {
     }
     
     func presentBookmarkEditor(for bookmark: BookmarkSnapshot) {
-        let viewController = EditBookmarkViewController(bookmark: bookmark, store: bookmarkStore)
+        let viewController = EditBookmarkViewController(
+            bookmark: bookmark, store: bookmarkStore, editsHomepageShortcut: displaysHomepageShortcuts
+        )
         let navigationController = UINavigationController(rootViewController: viewController)
         navigationController.modalPresentationStyle = .pageSheet
         UIApplication.shared.topViewController(in: view.window)?.present(navigationController, animated: true)

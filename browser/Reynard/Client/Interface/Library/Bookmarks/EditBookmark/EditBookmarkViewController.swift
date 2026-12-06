@@ -16,10 +16,12 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
         static let titleSeparatorLeftInset: CGFloat = 75
     }
     
+    private let editsHomepageShortcut: Bool
     private let store: BookmarkStore
     private let bookmark: BookmarkSnapshot?
     private let draftTitle: String
     private let draftURL: URL?
+    private weak var moveToBookmarksCell: UITableViewCell?
     private var folderRows: [BookmarkFolderRow] = []
     private var selectedFolderID: String?
     private var faviconTask: Task<Void, Never>?
@@ -99,8 +101,10 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
         title: String = "",
         url: URL? = nil,
         selectedFolderID: String? = nil,
-        store: BookmarkStore = .shared
+        store: BookmarkStore = .shared,
+        editsHomepageShortcut: Bool = false
     ) {
+        self.editsHomepageShortcut = editsHomepageShortcut
         self.bookmark = bookmark
         self.store = store
         self.draftTitle = title
@@ -127,7 +131,14 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
         view.backgroundColor = .systemGroupedBackground
         navigationItem.largeTitleDisplayMode = .never
         
-        if #available(iOS 26.0, *) {
+        if editsHomepageShortcut {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(
+                title: NSLocalizedString("Cancel", comment: ""), style: .plain, target: self, action: #selector(cancel)
+            )
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                title: NSLocalizedString("Done", comment: ""), style: .done, target: self, action: #selector(saveBookmark)
+            )
+        } else if #available(iOS 26.0, *) {
             navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(saveBookmark))
             navigationItem.rightBarButtonItem?.tintColor = .label
             if bookmark != nil {
@@ -149,15 +160,16 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         
-        reloadFolderRows()
-        
-        storeObserver = NotificationCenter.default.addObserver(
-            forName: .bookmarkStoreDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.reloadFolderRows()
-            self?.tableView.reloadSections(IndexSet(integer: 2), with: .none)
+        if !editsHomepageShortcut {
+            reloadFolderRows()
+            storeObserver = NotificationCenter.default.addObserver(
+                forName: .bookmarkStoreDidChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.reloadFolderRows()
+                self?.tableView.reloadSections(IndexSet(integer: 2), with: .none)
+            }
         }
         
         if let url = bookmark?.url ?? URL(string: urlField.text ?? "") {
@@ -188,7 +200,7 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
     // MARK: - UITableViewDataSource
     
     func numberOfSections(in tableView: UITableView) -> Int {
-        3
+        editsHomepageShortcut ? 2 : 3
     }
     
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -252,9 +264,15 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
             let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
             cell.backgroundColor = .secondarySystemGroupedBackground
             cell.tintColor = .systemBlue
-            cell.textLabel?.text = NSLocalizedString("New Folder", comment: "")
+            cell.textLabel?.text = editsHomepageShortcut
+                ? NSLocalizedString("Move to Bookmarks", comment: "Homepage shortcut editor")
+                : NSLocalizedString("New Folder", comment: "")
             cell.textLabel?.textColor = .systemBlue
-            cell.imageView?.image = UIImage(named: "reynard.folder.badge.plus")?.withRenderingMode(.alwaysTemplate)
+            cell.imageView?.image = UIImage(named: editsHomepageShortcut ? "reynard.book" : "reynard.folder.badge.plus")?.withRenderingMode(.alwaysTemplate)
+            if editsHomepageShortcut {
+                moveToBookmarksCell = cell
+                validateSaveButton()
+            }
             return cell
         }
         
@@ -272,6 +290,10 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
         tableView.deselectRow(at: indexPath, animated: true)
         
         if indexPath.section == 1 {
+            if editsHomepageShortcut {
+                save(removeFromHomepage: true)
+                return
+            }
             let viewController = NewBookmarkFolderViewController(
                 selectedFolderID: selectedFolderID,
                 store: store
@@ -299,6 +321,10 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
     // MARK: - Actions
     
     @objc private func saveBookmark() {
+        save(removeFromHomepage: false)
+    }
+
+    private func save(removeFromHomepage: Bool) {
         guard let title = titleField.text?.trimmingCharacters(in: .whitespacesAndNewlines),
               let urlString = urlField.text?.trimmingCharacters(in: .whitespacesAndNewlines),
               let url = URL(string: urlString),
@@ -307,7 +333,16 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
         }
         
         if let bookmark {
-            _ = store.updateBookmark(guid: bookmark.guid, title: title, url: url, parentGUID: selectedFolderID)
+            let saved = store.updateBookmark(
+                guid: bookmark.guid, title: title, url: url, parentGUID: selectedFolderID,
+                removeFromHomepage: removeFromHomepage
+            )
+            if editsHomepageShortcut && saved == nil {
+                let alert = UIAlertController(title: NSLocalizedString("Couldn’t Save Bookmark", comment: ""), message: nil, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .default))
+                present(alert, animated: true)
+                return
+            }
         } else {
             _ = store.addBookmark(title: title, url: url, to: selectedFolderID)
         }
@@ -331,7 +366,10 @@ final class EditBookmarkViewController: UIViewController, UITableViewDataSource,
     @objc private func validateSaveButton() {
         let title = titleField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let urlString = urlField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        navigationItem.rightBarButtonItem?.isEnabled = !title.isEmpty && URL(string: urlString) != nil
+        let isValid = !title.isEmpty && URL(string: urlString).map { !editsHomepageShortcut || URLUtils.isAbsoluteURL($0) } == true
+        navigationItem.rightBarButtonItem?.isEnabled = isValid
+        moveToBookmarksCell?.isUserInteractionEnabled = isValid
+        moveToBookmarksCell?.textLabel?.textColor = isValid ? .systemBlue : .tertiaryLabel
     }
     
     // MARK: - Folder Loading
