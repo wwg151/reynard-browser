@@ -11,20 +11,26 @@ private enum PhoneToolbarPalette {
 
 final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     enum Action: CaseIterable {
-        case addBookmark, bookmarks, history, downloads, share, find, reader, zoom, newTab, privateTab, settings
+        case addBookmark, bookmarks, history, websiteMode, addToHomepage, downloads, theme, refresh
+        case share, fullscreen, noImages, find, reader, zoom, translate, settings
 
         var title: String {
             switch self {
             case .addBookmark: return NSLocalizedString("Add Bookmark", comment: "")
             case .bookmarks: return NSLocalizedString("Bookmarks", comment: "")
             case .history: return NSLocalizedString("History", comment: "")
-            case .downloads: return NSLocalizedString("Downloads", comment: "")
+            case .websiteMode: return NSLocalizedString("Browser Identification", comment: "Phone menu")
+            case .addToHomepage: return NSLocalizedString("Add to Homepage", comment: "Phone menu")
+            case .downloads: return NSLocalizedString("Download Manager", comment: "Phone menu")
+            case .theme: return NSLocalizedString("Theme Mode", comment: "Phone menu")
+            case .refresh: return NSLocalizedString("Refresh Page", comment: "Phone menu")
             case .share: return NSLocalizedString("Share", comment: "")
+            case .fullscreen: return NSLocalizedString("Full Screen Mode", comment: "Phone menu")
+            case .noImages: return NSLocalizedString("No Images Mode", comment: "Phone menu")
             case .find: return NSLocalizedString("Find in Page", comment: "")
             case .reader: return NSLocalizedString("Phone Menu Reader", comment: "Short phone menu label")
             case .zoom: return NSLocalizedString("Page Zoom", comment: "")
-            case .newTab: return NSLocalizedString("New Tab", comment: "")
-            case .privateTab: return NSLocalizedString("New Private Tab", comment: "")
+            case .translate: return NSLocalizedString("Translate Page", comment: "Phone menu")
             case .settings: return NSLocalizedString("Settings", comment: "")
             }
         }
@@ -34,13 +40,18 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             case .addBookmark: return "bookmark"
             case .bookmarks: return "book"
             case .history: return "clock"
+            case .websiteMode: return "iphone"
+            case .addToHomepage: return "house"
             case .downloads: return "arrow.down.circle"
+            case .theme: return "circle.lefthalf.fill"
+            case .refresh: return "arrow.clockwise"
             case .share: return "square.and.arrow.up"
+            case .fullscreen: return "arrow.up.left.and.arrow.down.right"
+            case .noImages: return "photo"
             case .find: return "magnifyingglass"
             case .reader: return "doc.text"
             case .zoom: return "textformat.size"
-            case .newTab: return "plus.square"
-            case .privateTab: return "eye.slash"
+            case .translate: return "globe"
             case .settings: return "gearshape"
             }
         }
@@ -168,6 +179,8 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             close.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
             close.heightAnchor.constraint(equalToConstant: 44),
         ])
+        tiles[.translate]?.isEnabled = false
+        tiles[.translate]?.accessibilityHint = NSLocalizedString("Translation Not Available", comment: "Disabled phone menu item")
         updateNavigation(canShare: false)
         updatePageActions(canUsePageTools: false, canShowReader: false, isBookmarked: false)
     }
@@ -208,9 +221,27 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     func updateNavigation(canShare: Bool) { tiles[.share]?.isEnabled = canShare }
 
     func updatePageActions(canUsePageTools: Bool, canShowReader: Bool, isBookmarked: Bool) {
-        for action: Action in [.addBookmark, .find, .zoom] { tiles[action]?.isEnabled = canUsePageTools }
+        for action: Action in [.addBookmark, .addToHomepage, .refresh, .fullscreen, .find, .zoom] {
+            tiles[action]?.isEnabled = canUsePageTools
+        }
         tiles[.reader]?.isEnabled = canShowReader
         tiles[.addBookmark]?.setSymbol(isBookmarked ? "bookmark.fill" : "bookmark")
+    }
+
+    func updateModes(isDesktop: Bool?, isDark: Bool, blocksImages: Bool) {
+        let website = tiles[.websiteMode]
+        website?.isEnabled = isDesktop != nil
+        website?.setSymbol(isDesktop == true ? "desktopcomputer" : "iphone")
+        website?.accessibilityValue = isDesktop.map {
+            $0 ? NSLocalizedString("Desktop Site Mode", comment: "Phone menu state")
+               : NSLocalizedString("Mobile Site Mode", comment: "Phone menu state")
+        }
+        tiles[.theme]?.setSymbol(isDark ? "moon.fill" : "sun.max")
+        tiles[.theme]?.accessibilityValue = isDark
+            ? NSLocalizedString("Dark", comment: "Appearance mode")
+            : NSLocalizedString("Light", comment: "Appearance mode")
+        tiles[.noImages]?.setSymbol(blocksImages ? "eye.slash" : "photo")
+        tiles[.noImages]?.isSelected = blocksImages
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

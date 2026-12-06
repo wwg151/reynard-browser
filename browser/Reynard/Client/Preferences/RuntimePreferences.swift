@@ -10,6 +10,12 @@ import GeckoView
 
 enum RuntimePreferences {
     private static var isApplied = false
+    private(set) static var blocksImages = false
+
+    static func setBlocksImages(_ enabled: Bool) {
+        blocksImages = enabled
+        GeckoRuntime.setDefaultPrefs(["permissions.default.image": enabled ? 2 : 1])
+    }
     
     static func apply() {
         guard !isApplied else {

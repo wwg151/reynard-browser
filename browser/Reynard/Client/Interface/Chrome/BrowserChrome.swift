@@ -96,8 +96,12 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     private let phoneMenu = PhoneBrowserMenu()
     private var usesPhoneMenu: Bool { state?.interfaceIdiom == .phone }
     var onPhoneHome: (() -> Void)?
-    var onPhonePrivateTab: (() -> Void)?
-    var onPhoneNewTab: (() -> Void)?
+    var onPhonePageTool: ((PhoneBrowserMenu.Action) -> Void)?
+    var onPhoneMenuWillOpen: (() -> Void)?
+
+    func updatePhonePageTools(isDesktop: Bool?, isDark: Bool, blocksImages: Bool) {
+        phoneMenu.updateModes(isDesktop: isDesktop, isDark: isDark, blocksImages: blocksImages)
+    }
 
     func updatePhoneTabCount(_ count: Int) { bottomToolbar.setPhoneTabCount(count) }
 
@@ -115,6 +119,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
             return
         }
         dismissActionBar(animated: false)
+        onPhoneMenuWillOpen?()
         bottomToolbar.setPhoneMenuOpen(true)
         phoneMenu.setOpen(true)
     }
@@ -130,8 +135,9 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         case .find: performToolbarItem(.findInPage)
         case .reader: performToolbarItem(.reader)
         case .zoom: performToolbarItem(.pageZoom)
-        case .newTab: onPhoneNewTab?()
-        case .privateTab: onPhonePrivateTab?()
+        case .websiteMode, .addToHomepage, .theme, .refresh, .fullscreen, .noImages:
+            onPhonePageTool?(action)
+        case .translate: break
         case .settings: performToolbarItem(.settings)
         }
     }
