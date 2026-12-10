@@ -54,7 +54,7 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
     
     func refreshAddressBarAudioButton() {
         let selectedTab = tabManager.selectedTab
-        let playingTabs = tabsPlayingAudio
+        let playingTabs = tabManager.tabsPlayingAudio
         browserChrome.addressBar.updateAudioButton(
             isVisible: !playingTabs.isEmpty,
             isMuted: selectedTab?.isMuted == true ||
@@ -62,14 +62,10 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
         )
     }
     
-    private var tabsPlayingAudio: [Tab] {
-        return tabManager.activeTabs.filter { $0.state.isPlayingAudio }
-    }
-    
     // MARK: - AddressBarDelegate
     
     func addressBarAudioMenuState(_ addressBar: AddressBar) -> AddressBarMenu.AudioState? {
-        let playingTabs = tabsPlayingAudio
+        let playingTabs = tabManager.tabsPlayingAudio
         guard !playingTabs.isEmpty else {
             return nil
         }
@@ -111,7 +107,7 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
     func addressBar(_ addressBar: AddressBar, didSelectAudioAction action: AddressBarMenu.AudioAction) {
         switch action {
         case let .selectTab(tabID):
-            guard let tab = tabManager.activeTabs.first(where: { $0.id == tabID }) else {
+            guard let tab = tabManager.tab(withID: tabID) else {
                 return
             }
             
