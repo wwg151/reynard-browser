@@ -21,7 +21,10 @@ enum HomepageSection: CaseIterable, Hashable {
     case recentlyClosedTabs
     
     static var allCases: [HomepageSection] {
-        return HomepageRecommendation.allCases.map { .recommendation($0) } + [
+        // This fork does not show the donation recommendation.
+        return HomepageRecommendation.allCases
+            .filter { $0 != .donation }
+            .map { .recommendation($0) } + [
             .privateBrowsing,
             .favorites,
             .frequentlyVisited,
