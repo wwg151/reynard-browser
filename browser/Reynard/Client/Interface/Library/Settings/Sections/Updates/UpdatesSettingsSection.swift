@@ -138,7 +138,7 @@ final class UpdatesSettingsSection {
             downloadUpdate(
                 from: packageURL,
                 fileName: asset.name,
-                expectedSize: asset.size,
+                expectedSize: asset.size > 0 ? asset.size : nil,
                 message: NSLocalizedString("When the download finishes, choose the app that you used to sideload Reynard in the share sheet to install the update.", comment: ""),
                 viewController: viewController
             )

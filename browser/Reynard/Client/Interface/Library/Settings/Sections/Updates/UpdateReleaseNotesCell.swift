@@ -157,8 +157,8 @@ final class UpdateReleaseNotesCell: UITableViewCell, UITextViewDelegate {
     
     private func currentUpdateInfo() -> UpdateInfo {
         let release = BrowserUpdates.shared.latestRelease
-        let sizeString = release?.asset(named: "Reynard-TrollStore.tipa").map {
-            String(format: "%.1f MB", Double($0.size) / (1024 * 1024))
+        let sizeString = release?.asset(named: "Reynard-TrollStore.tipa").flatMap { asset in
+            asset.size > 0 ? String(format: "%.1f MB", Double(asset.size) / (1024 * 1024)) : nil
         } ?? ""
         return UpdateInfo(
             appName: NSLocalizedString("Reynard Browser", comment: ""),
