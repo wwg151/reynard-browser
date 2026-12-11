@@ -27,7 +27,7 @@ on:
         type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   gecko-standard-1:
@@ -67,54 +67,3 @@ jobs:
       checkout_ref: ${{ inputs.checkout_ref || github.sha }}
       nightly: ${{ inputs.nightly || false }}
       variant: standard
-
-  release:
-    name: Publish TrollStore TIPA to GitHub Releases
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    needs: app-standard
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: reynard-dev-release-${{ github.sha }}
-      cancel-in-progress: false
-    steps:
-      - name: Download TrollStore TIPA
-        uses: actions/download-artifact@v4
-        with:
-          name: Reynard-TrollStore.tipa
-          path: dist
-
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          asset=dist/Reynard-TrollStore.tipa
-          test -s "$asset"
-          tag="dev-${GITHUB_SHA}"
-
-          if gh release view "$tag" >/dev/null 2>&1; then
-            if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq 'Reynard-TrollStore.tipa'; then
-              echo "Release $tag already has its TrollStore TIPA."
-            else
-              gh release upload "$tag" "$asset"
-            fi
-          else
-            # GITHUB_TOKEN cannot be granted the workflows permission, so GitHub refuses
-            # to create a release that targets a commit whose .github/workflows differs
-            # from the default branch. A tag that already exists stands in for the target.
-            if ! gh release create "$tag" "$asset" \
-              --target "$GITHUB_SHA" \
-              --title "Reynard dev (${GITHUB_SHA:0:7})" \
-              --notes "TrollStore build from commit ${GITHUB_SHA}."; then
-              echo "Targeted release refused; tagging $GITHUB_SHA and retrying."
-              gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1 ||
-                gh api --method POST "repos/$GH_REPO/git/refs" \
-                  -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
-              gh release create "$tag" "$asset" --verify-tag \
-                --title "Reynard dev (${GITHUB_SHA:0:7})" \
-                --notes "TrollStore build from commit ${GITHUB_SHA}."
-            fi
-          fi

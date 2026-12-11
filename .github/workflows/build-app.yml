@@ -14,7 +14,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   app:
@@ -116,3 +116,46 @@ jobs:
           path: dist/Reynard-Jailbroken.ipa
           if-no-files-found: error
           overwrite: true
+
+      # Fork addition: publish the TrollStore build for every push to dev. Doing it in the job
+      # that produced the file avoids a separate job that needs this reusable workflow, which
+      # GitHub kept skipping.
+      - name: Publish TrollStore TIPA to GitHub Releases
+        if: ${{ inputs.variant == 'standard' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" != "push" ] || [ "${GITHUB_REF}" != "refs/heads/dev" ]; then
+            echo "Not a push to dev; leaving the release alone."
+            exit 0
+          fi
+
+          asset=dist/Reynard-TrollStore.tipa
+          test -s "$asset"
+          tag="dev-${GITHUB_SHA}"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq 'Reynard-TrollStore.tipa'; then
+              echo "Release $tag already has its TrollStore TIPA."
+            else
+              gh release upload "$tag" "$asset"
+            fi
+          else
+            # GITHUB_TOKEN cannot be granted the workflows permission, so GitHub refuses
+            # to create a release that targets a commit whose .github/workflows differs
+            # from the default branch. A tag that already exists stands in for the target.
+            if ! gh release create "$tag" "$asset" \
+              --target "$GITHUB_SHA" \
+              --title "Reynard dev (${GITHUB_SHA:0:7})" \
+              --notes "TrollStore build from commit ${GITHUB_SHA}."; then
+              echo "Targeted release refused; tagging $GITHUB_SHA and retrying."
+              gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1 ||
+                gh api --method POST "repos/$GH_REPO/git/refs" \
+                  -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+              gh release create "$tag" "$asset" --verify-tag \
+                --title "Reynard dev (${GITHUB_SHA:0:7})" \
+                --notes "TrollStore build from commit ${GITHUB_SHA}."
+            fi
+          fi
