@@ -265,7 +265,8 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     // MARK: - Layout
     
     func apply(state: State) {
-        if self.state?.mode != state.mode {
+        let changesMode = self.state?.mode != state.mode
+        if changesMode {
             toolbarCollapseProgress = 0
             toolbarTextCenterProgress = 0
         }
@@ -275,7 +276,9 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
             dismissPhoneMenu()
         }
         addressBar.updateLayout(position: state.position, chromeMode: state.mode)
-        attachAddressBar(for: state.mode)
+        if changesMode {
+            attachAddressBar(for: state.mode)
+        }
         attachActionBar(for: state.mode)
         configureOverlayPositioningIfNeeded()
         overlayContentView.setLayoutMode(overlayLayoutMode(for: state))
