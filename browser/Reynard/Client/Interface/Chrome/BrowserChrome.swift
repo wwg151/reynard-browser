@@ -83,6 +83,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     var onFindInPageVisibilityChanged: ((Bool) -> Void)?
     var onKeyboardDismissal: (() -> Void)?
     var onToolbarExpansionRequested: (() -> Void)?
+    var onDragExclusionAreaChange: (() -> Void)?
     
     let addressBar: AddressBar = {
         let view = AddressBar()
@@ -91,61 +92,10 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     }()
     
     let tabBar = TabBar()
+    let tabBarDropExpansionView = TabBarDropExpansionView()
+    private lazy var tabBarHoverPreview = TabBarHoverPreview(tabBar: tabBar)
     private let topToolbar: TopToolbar
     private let bottomToolbar: BottomToolbar
-    private let phoneMenu = PhoneBrowserMenu()
-    private var usesPhoneMenu: Bool { state?.interfaceIdiom == .phone }
-    var onPhoneHome: (() -> Void)?
-    var onPhonePageTool: ((PhoneBrowserMenu.Action) -> Void)?
-    var onPhoneMenuWillOpen: (() -> Void)?
-
-    func updatePhonePageTools(isDesktop: Bool?, isDark: Bool, blocksImages: Bool) {
-        phoneMenu.updateModes(isDesktop: isDesktop, isDark: isDark, blocksImages: blocksImages)
-    }
-
-    var canFocusAddressBarFromHomepage: Bool {
-        usesPhoneMenu && state?.presentation == .browsing && state?.search == .inactive &&
-            phoneMenu.isHidden && !addressBar.isEditingText
-    }
-
-    func updatePhoneTabCount(_ count: Int) { bottomToolbar.setPhoneTabCount(count) }
-
-    func dismissPhoneMenu(restoreFocus: Bool = false) {
-        guard !phoneMenu.isHidden else { return }
-        phoneMenu.setOpen(false)
-        bottomToolbar.setPhoneMenuOpen(false)
-        if restoreFocus { UIAccessibility.post(notification: .layoutChanged, argument: bottomToolbar.phoneMenuAnchor) }
-    }
-
-    private func togglePhoneMenu() {
-        guard usesPhoneMenu, state?.presentation == .browsing, state?.search == .inactive else { return }
-        if !phoneMenu.isHidden {
-            dismissPhoneMenu(restoreFocus: true)
-            return
-        }
-        dismissActionBar(animated: false)
-        onPhoneMenuWillOpen?()
-        bottomToolbar.setPhoneMenuOpen(true)
-        phoneMenu.setOpen(true)
-    }
-
-    private func performPhoneMenuAction(_ action: PhoneBrowserMenu.Action) {
-        dismissPhoneMenu()
-        switch action {
-        case .addBookmark: performToolbarItem(.addBookmark)
-        case .bookmarks: performToolbarItem(.bookmarks)
-        case .history: performToolbarItem(.history)
-        case .downloads: performToolbarItem(.downloads)
-        case .share: performToolbarItem(.share)
-        case .find: performToolbarItem(.findInPage)
-        case .reader: performToolbarItem(.reader)
-        case .zoom: performToolbarItem(.pageZoom)
-        case .websiteMode, .addToHomepage, .theme, .refresh, .fullscreen, .noImages:
-            onPhonePageTool?(action)
-        case .translate: break
-        case .settings: performToolbarItem(.settings)
-        }
-    }
     
     private let toolbarTextLabel: UILabel = {
         let label = UILabel()
@@ -225,6 +175,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         updateOverlayWidth()
+        onDragExclusionAreaChange?()
     }
     
     // MARK: - Anchors And Frames
@@ -254,8 +205,29 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         return addressBar.convert(addressBar.bounds, to: view)
     }
     
+    func multitaskingDragExclusionRects(in view: UIView) -> [CGRect] {
+        guard toolbarCollapseProgress < 1 else {
+            return []
+        }
+        
+        var rects: [CGRect] = []
+        var tabBarMinY: CGFloat = 0
+        if tabBar.visibility == .visible {
+            let tabBarFrame = tabBar.convert(tabBar.bounds, to: view)
+            tabBarMinY = tabBarFrame.minY
+            rects.append(tabBarFrame)
+        }
+        
+        for var frame in [addressBarFrame(in: view)] + topToolbar.dragExclusionButtonFrames(in: view) {
+            if frame.maxY < tabBarMinY {
+                frame.size.height = tabBarMinY - frame.minY
+            }
+            rects.append(frame)
+        }
+        return rects
+    }
+    
     func sharePopoverSourceView() -> UIView {
-        if usesPhoneMenu { return bottomToolbar.phoneMenuAnchor }
         guard let state else { return bottomToolbar.sharePopoverSourceView() }
         return state.mode == .phone
         ? bottomToolbar.sharePopoverSourceView()
@@ -272,9 +244,6 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         }
         
         self.state = state
-        if !usesPhoneMenu || state.presentation != .browsing || state.search != .inactive {
-            dismissPhoneMenu()
-        }
         addressBar.updateLayout(position: state.position, chromeMode: state.mode)
         if changesMode {
             attachAddressBar(for: state.mode)
@@ -309,8 +278,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         )
         bottomToolbar.apply(
             state: bottomState,
-            hidesButtons: usesPhoneMenu ? state.search != .inactive : state.search == .scrollingEmbeddedSuggestions,
-            usesPhoneDesign: usesPhoneMenu
+            hidesButtons: state.search == .scrollingEmbeddedSuggestions
         )
         addressBar.setDismissButtonVisible(
             state.search.showsAddressBarDismissButton && state.presentation == .browsing,
@@ -580,20 +548,14 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     func updateNavigation(canGoBack: Bool, canGoForward: Bool, canShare: Bool) {
         topToolbar.updateNavigation(canGoBack: canGoBack, canGoForward: canGoForward, canShare: canShare)
         bottomToolbar.updateNavigation(canGoBack: canGoBack, canGoForward: canGoForward, canShare: canShare)
-        phoneMenu.updateNavigation(canShare: canShare)
     }
     
-    func updatePhoneBookmarkAvailability(_ canBookmark: Bool) {
-        phoneMenu.updateBookmarkAvailability(canBookmark)
-    }
-
     func updatePageActions(canUsePageTools: Bool, canShowReader: Bool, isBookmarked: Bool) {
         topToolbar.updatePageActions(
             canUsePageTools: canUsePageTools,
             canShowReader: canShowReader,
             isBookmarked: isBookmarked
         )
-        phoneMenu.updatePageActions(canUsePageTools: canUsePageTools, canShowReader: canShowReader, isBookmarked: isBookmarked)
         bottomToolbar.updatePageActions(
             canUsePageTools: canUsePageTools,
             canShowReader: canShowReader,
@@ -683,21 +645,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         
         topToolbar.onSidebar = { [weak self] in self?.onSidebar?() }
         topToolbar.onItem = { [weak self] item in self?.performToolbarItem(item) }
-        bottomToolbar.onItem = { [weak self] item in
-            guard let self else { return }
-            if self.usesPhoneMenu && item == .library {
-                self.togglePhoneMenu()
-            } else {
-                self.dismissPhoneMenu()
-                self.performToolbarItem(item)
-            }
-        }
-        bottomToolbar.onPhoneHome = { [weak self] in
-            self?.dismissPhoneMenu()
-            self?.onPhoneHome?()
-        }
-        phoneMenu.onDismiss = { [weak self] in self?.dismissPhoneMenu(restoreFocus: true) }
-        phoneMenu.onAction = { [weak self] in self?.performPhoneMenuAction($0) }
+        bottomToolbar.onItem = { [weak self] item in self?.performToolbarItem(item) }
         
         actionBar.onPageZoomOut = { [weak self] in self?.onPageZoomOut?() }
         actionBar.onPageZoomIn = { [weak self] in self?.onPageZoomIn?() }
@@ -770,6 +718,11 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         let previousProgress = toolbarCollapseProgress
         toolbarCollapseProgress = collapseProgress
         toolbarTextCenterProgress = textCenterProgress
+        let didChangeCollapsedState = (previousProgress == 1) != (collapseProgress == 1)
+        if didChangeCollapsedState {
+            onDragExclusionAreaChange?()
+        }
+        
         let isTextFullSize = updateToolbarTextTransition(textCenterProgress: textCenterProgress)
         if collapseProgress == 0 || (collapseProgress < previousProgress && isTextFullSize) {
             isToolbarContentHidden = false
@@ -804,7 +757,6 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     }
     
     func setBottomToolbarHidden(_ hidden: Bool) {
-        if hidden { dismissPhoneMenu() }
         bottomToolbar.isHidden = hidden
     }
     
@@ -868,13 +820,15 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     private func configureHierarchy() {
         addSubview(topToolbar)
         addSubview(tabBar)
+        addSubview(tabBarDropExpansionView)
         addSubview(bottomToolbar)
         addSubview(toolbarTextLabel)
         addSubview(overlayDismissView)
         addSubview(overlayContentView)
         addSubview(pageZoomDismissView)
         addSubview(actionBar)
-        addSubview(phoneMenu)
+        addSubview(tabBarHoverPreview)
+        tabBar.hoverPreview = tabBarHoverPreview
     }
     
     private func configureConstraints() {
@@ -889,6 +843,11 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
             tabBar.trailingAnchor.constraint(equalTo: trailingAnchor),
             tabBar.topAnchor.constraint(equalTo: topToolbar.bottomAnchor),
             
+            tabBarDropExpansionView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            tabBarDropExpansionView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            tabBarDropExpansionView.topAnchor.constraint(equalTo: topToolbar.bottomAnchor),
+            tabBarDropExpansionView.heightAnchor.constraint(equalToConstant: tabBar.standardHeight),
+            
             bottomToolbar.leadingAnchor.constraint(equalTo: leadingAnchor),
             bottomToolbar.trailingAnchor.constraint(equalTo: trailingAnchor),
             bottomToolbar.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -901,11 +860,6 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
             overlayWidthConstraint,
             overlayHeightConstraint,
             
-            phoneMenu.leadingAnchor.constraint(equalTo: leadingAnchor),
-            phoneMenu.trailingAnchor.constraint(equalTo: trailingAnchor),
-            phoneMenu.topAnchor.constraint(equalTo: topToolbar.bottomAnchor),
-            phoneMenu.bottomAnchor.constraint(equalTo: bottomAnchor),
-
             pageZoomDismissView.topAnchor.constraint(equalTo: topAnchor),
             pageZoomDismissView.leadingAnchor.constraint(equalTo: leadingAnchor),
             pageZoomDismissView.trailingAnchor.constraint(equalTo: trailingAnchor),
