@@ -27,16 +27,16 @@ extension BrowserViewController: TabManagerDelegate {
         updateNavigationButtons()
         updatePageActionButtons()
         
-        if !tabOverview.isPresented && !tabOverview.isTransitionRunning {
+        let isTabOverviewHidden = !tabOverview.isPresented && !tabOverview.isTransitionRunning
+        if isTabOverviewHidden {
             tabOverview.setMode(TabOverview.Mode(tabMode: tabManager.selectedTabMode), animated: false)
         }
         
         tabOverview.applyPendingTabChanges()
         let animateTabBarVisibility = tabBar.visibility != targetTabBarVisibility
-        tabBar.reloadTabs()
         updateBrowserLayout(animated: animateTabBarVisibility)
+        tabBar.reloadTabs(animated: isTabOverviewHidden)
         homepageOverlayCoordinator.updatePresentation(animated: false)
-        tabBar.updateLayout()
     }
     
     func tabManagerDidTerminateSelectedTab(_ tabManager: TabManager) {
@@ -57,7 +57,6 @@ extension BrowserViewController: TabManagerDelegate {
         browserChrome.addressBar.clearKeyCommandHint()
         toolbarController.unlock(for: .pageNavigation)
         toolbarController.reset()
-        tabBar.setPendingExpansion(to: nil)
         
         if tab.state.loadingState.isLoading {
             toolbarController.lock(for: .pageNavigation)
@@ -72,13 +71,13 @@ extension BrowserViewController: TabManagerDelegate {
         updateNavigationButtons()
         updatePageActionButtons()
         
-        if !tabOverview.isPresented && !tabOverview.isTransitionRunning {
+        let isTabOverviewHidden = !tabOverview.isPresented && !tabOverview.isTransitionRunning
+        if isTabOverviewHidden {
             tabOverview.setMode(TabOverview.Mode(tabMode: tabManager.selectedTabMode), animated: false)
             tabOverview.reloadTabs()
         }
         
         let animateTabBarVisibility = tabBar.visibility != targetTabBarVisibility
-        tabBar.reloadTabs()
         homepageOverlayCoordinator.updatePresentation(animated: false)
         
         if animateTabBarVisibility {
@@ -87,6 +86,8 @@ extension BrowserViewController: TabManagerDelegate {
             updateBrowserLayoutIfNeeded(animated: false)
             setNeedsStatusBarAppearanceUpdate()
         }
+        
+        tabBar.reloadTabs(animated: isTabOverviewHidden)
         
         contentView.setTab(
             tab,
@@ -242,7 +243,6 @@ extension BrowserViewController: TabManagerDelegate {
             return
         }
         
-        tabBar.setPendingExpansion(to: tab)
         browserChrome.addressBar.animateAutomaticTabTransition(to: tab, completion: completion)
     }
     
