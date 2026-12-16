@@ -90,14 +90,12 @@ protocol TabManagerDelegate: AnyObject {
     func tabManager(_ tabManager: TabManager, didSelect tab: Tab, previous previousTab: Tab?)
     func tabManager(_ tabManager: TabManager, didReplaceSelectedSession previousSession: GeckoSession, with replacementSession: GeckoSession)
     func tabManager(_ tabManager: TabManager, didUpdate tab: Tab, reason: TabManagerUpdateReason)
-    func tabManager(_ tabManager: TabManager, didFinishLoading session: GeckoSession)
     func tabManager(_ tabManager: TabManager, animateReturnTo tab: Tab, completion: @escaping () -> Void)
     func tabManager(_ tabManager: TabManager, animateNewTabSelectionTo tab: Tab, completion: @escaping () -> Void)
 }
 
 extension TabManagerDelegate {
     func tabManagerDidTerminateSelectedTab(_ tabManager: TabManager) {}
-    func tabManager(_ tabManager: TabManager, didFinishLoading session: GeckoSession) {}
     func tabManager(_ tabManager: TabManager, didReplaceSelectedSession previousSession: GeckoSession, with replacementSession: GeckoSession) {}
     func tabManager(_ tabManager: TabManager, animateNewTabSelectionTo tab: Tab, completion: @escaping () -> Void) {
         completion()
@@ -352,10 +350,6 @@ final class TabManager: NSObject {
         } else {
             delegate?.tabManagerDidChangeTabs(self)
         }
-    }
-    
-    func notifyFinishedLoading(_ session: GeckoSession) {
-        delegate?.tabManager(self, didFinishLoading: session)
     }
     
     // MARK: - Startup
@@ -1205,7 +1199,7 @@ final class TabManager: NSObject {
     }
     
     @discardableResult
-    func openExternalURL(_ url: URL) -> Tab? {
+    func openExternalInput(_ input: String) -> Tab? {
         let selectedURL = selectedTab?.url?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         let isSelectedTabBlank = selectedURL.isEmpty || selectedURL.hasPrefix("about:blank")
         
@@ -1217,7 +1211,7 @@ final class TabManager: NSObject {
             tab = createTab(selecting: true)
         }
         
-        browse(to: url.absoluteString, in: tab)
+        browse(to: input, in: tab)
         return tab
     }
     
