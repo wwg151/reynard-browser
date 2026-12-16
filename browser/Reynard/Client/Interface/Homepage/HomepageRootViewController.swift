@@ -44,6 +44,9 @@ final class HomepageRootViewController: UIViewController {
     private(set) var contentMode: HomepageContentMode = .embeddedNarrow
     private var visibleContentInsets: UIEdgeInsets = .zero
     
+    private var startedSearchPullAtTop = false
+    private let searchPullThreshold: CGFloat = 72
+    
     var favoritesFolderGUID: String?
     var favoriteItems: [BookmarkContentSnapshot] = []
     var showsExpandedFavorites = false
@@ -57,6 +60,14 @@ final class HomepageRootViewController: UIViewController {
         imageView.contentMode = .scaleAspectFill
         imageView.clipsToBounds = true
         return imageView
+    }()
+    
+    private let wallpaperBlurView: UIVisualEffectView = {
+        let view = UIVisualEffectView(effect: nil)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.isUserInteractionEnabled = false
+        view.isHidden = true
+        return view
     }()
     
     private(set) lazy var collectionView: UICollectionView = {
@@ -230,6 +241,7 @@ final class HomepageRootViewController: UIViewController {
     
     private func configureHierarchy() {
         view.addSubview(wallpaperImageView)
+        view.addSubview(wallpaperBlurView)
         view.addSubview(collectionView)
         updateWallpaper()
     }
@@ -240,6 +252,11 @@ final class HomepageRootViewController: UIViewController {
             wallpaperImageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             wallpaperImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             wallpaperImageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            
+            wallpaperBlurView.topAnchor.constraint(equalTo: wallpaperImageView.topAnchor),
+            wallpaperBlurView.leadingAnchor.constraint(equalTo: wallpaperImageView.leadingAnchor),
+            wallpaperBlurView.trailingAnchor.constraint(equalTo: wallpaperImageView.trailingAnchor),
+            wallpaperBlurView.bottomAnchor.constraint(equalTo: wallpaperImageView.bottomAnchor),
             
             collectionView.topAnchor.constraint(equalTo: view.topAnchor),
             collectionView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
@@ -297,8 +314,7 @@ final class HomepageRootViewController: UIViewController {
             case .privateBrowsing:
                 return isPrivateBrowsing
             case .favorites:
-                return Prefs.HomepageSettings.showsFavorites &&
-                (!isPrivateBrowsing || Prefs.HomepageSettings.showsFavoritesInPrivateBrowsing)
+                return !isPrivateBrowsing
             case .frequentlyVisited:
                 return Prefs.HomepageSettings.showsFrequentlyVisited &&
                 (!isPrivateBrowsing || Prefs.HomepageSettings.showsFrequentlyVisitedInPrivateBrowsing)
@@ -433,7 +449,7 @@ final class HomepageRootViewController: UIViewController {
         switch dataSource.snapshot().sectionIdentifiers[sectionIndex] {
         case .favorites:
             headerView.configure(
-                title: NSLocalizedString("Favorites", comment: ""),
+                title: NSLocalizedString("Homepage Shortcuts", comment: ""),
                 topSpacing: 0,
                 bottomSpacing: UX.favoritesTitleBottomSpacing,
                 foregroundColor: foregroundColor,
@@ -551,7 +567,7 @@ final class HomepageRootViewController: UIViewController {
         let section = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = UX.favoriteRowSpacing
         section.contentInsets.top = UX.favoriteShadowPadding
-        if folder == nil {
+        if folder == nil && traitCollection.userInterfaceIdiom != .phone {
             section.boundarySupplementaryItems = [makeHeaderItem()]
         }
         return section
@@ -624,12 +640,20 @@ final class HomepageRootViewController: UIViewController {
     }
     
     private func updateWallpaper() {
-        guard Prefs.HomepageSettings.showsWallpaper,
-              !contentMode.isDetached else {
-            wallpaperImageView.image = nil
-            return
+        let wallpaper = Prefs.HomepageSettings.showsWallpaper && !contentMode.isDetached
+            ? HomepageWallpaper.image : nil
+        let usesPhoneBackground = traitCollection.userInterfaceIdiom == .phone && !contentMode.isDetached
+        wallpaperImageView.image = wallpaper
+        view.backgroundColor = usesPhoneBackground && wallpaper == nil ? .secondarySystemBackground : .clear
+        
+        if usesPhoneBackground && wallpaper != nil {
+            let usesLightText = HomepageWallpaper.foregroundColor(for: contentMode).isEqual(UIColor.white)
+            wallpaperBlurView.effect = UIBlurEffect(style: usesLightText ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+            wallpaperBlurView.isHidden = false
+        } else {
+            wallpaperBlurView.isHidden = true
+            wallpaperBlurView.effect = nil
         }
-        wallpaperImageView.image = HomepageWallpaper.image
     }
     
     // MARK: - Notifications
@@ -718,6 +742,24 @@ extension HomepageRootViewController: UICollectionViewDelegate {
     }
     
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        let top = -scrollView.adjustedContentInset.top
+        startedSearchPullAtTop = folder == nil && scrollView.contentOffset.y <= top + 1 &&
+            delegate?.canPullHomepageToSearch == true
         delegate?.homepageDidStartScrolling()
+    }
+    
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate _: Bool) {
+        let startedAtTop = startedSearchPullAtTop
+        startedSearchPullAtTop = false
+        let pan = scrollView.panGestureRecognizer
+        let drag = pan.translation(in: view)
+        guard startedAtTop, pan.state != .cancelled, pan.state != .failed,
+              drag.y >= searchPullThreshold, drag.y >= abs(drag.x) * 1.5,
+              scrollView.contentOffset.y < -scrollView.adjustedContentInset.top else { return }
+        
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.viewIfLoaded?.window != nil else { return }
+            self.delegate?.homepageDidPullToSearch()
+        }
     }
 }
