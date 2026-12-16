@@ -567,7 +567,7 @@ final class HomepageRootViewController: UIViewController {
         let section = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = UX.favoriteRowSpacing
         section.contentInsets.top = UX.favoriteShadowPadding
-        if folder == nil && traitCollection.userInterfaceIdiom != .phone {
+        if showsSectionTitle {
             section.boundarySupplementaryItems = [makeHeaderItem()]
         }
         return section
