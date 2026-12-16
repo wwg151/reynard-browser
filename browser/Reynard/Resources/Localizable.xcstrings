@@ -7107,6 +7107,18 @@
             "state" : "translated",
             "value" : "Arrange Tabs By"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页排列方式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤頁排列方式"
+          }
         }
       }
     },
@@ -7118,6 +7130,18 @@
             "state" : "translated",
             "value" : "Arrange Tabs By Title"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按标题排列标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按標題排列標籤頁"
+          }
         }
       }
     },
@@ -7128,6 +7152,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arrange Tabs By Website"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按网站排列标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按網站排列標籤頁"
           }
         }
       }
