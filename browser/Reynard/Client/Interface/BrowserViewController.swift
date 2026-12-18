@@ -27,12 +27,18 @@ final class BrowserViewController: UIViewController {
     let sessionManager = SessionManager()
     private lazy var promptCoordinator = PromptCoordinator(
         presenter: PromptPresenter(window: { [weak self] in self?.view.window }),
+        onDialogWillPresent: { [weak self] session in
+            self?.expandToolbarForDialog(in: session)
+        },
         onPromptFinished: { [weak self] session in
             self?.requestContentKeyboardFocus(for: session)
         }
     )
     private lazy var permissionCoordinator = PermissionCoordinator(
         promptPresenter: PermissionPromptPresenter(window: { [weak self] in self?.view.window }),
+        onPromptWillPresent: { [weak self] session in
+            self?.expandToolbarForDialog(in: session)
+        },
         onPromptFinished: { [weak self] session in
             self?.requestContentKeyboardFocus(for: session)
         }
@@ -139,21 +145,6 @@ final class BrowserViewController: UIViewController {
         }
     }
     
-    private var isShowingPageFullscreen = false
-    private var hidesBrowserChrome: Bool { isShowingFullscreenMedia || isShowingPageFullscreen }
-    private lazy var exitPageFullscreenButton: UIButton = {
-        let button = UIButton(type: .system)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.isHidden = true
-        button.tintColor = .label
-        button.backgroundColor = .secondarySystemBackground
-        button.layer.cornerRadius = 22
-        button.setImage(UIImage(systemName: "arrow.down.right.and.arrow.up.left"), for: .normal)
-        button.accessibilityLabel = NSLocalizedString("Exit Full Screen Mode", comment: "Phone fullscreen exit button")
-        button.addTarget(self, action: #selector(exitPageFullscreen), for: .touchUpInside)
-        return button
-    }()
-
     // MARK: - Lifecycle
     
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -181,7 +172,7 @@ final class BrowserViewController: UIViewController {
     }
     
     override var prefersStatusBarHidden: Bool {
-        return hidesBrowserChrome
+        return isShowingFullscreenMedia
     }
     
     override var childForStatusBarHidden: UIViewController? {
@@ -290,6 +281,7 @@ final class BrowserViewController: UIViewController {
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        LaunchState.applicationUIDidBecomeActive()
         performContentLifecycle {
             syncBrowserNavigationChrome(animated: false)
             browserChrome.syncSidebarButton(splitViewController: splitViewController)
@@ -310,9 +302,8 @@ final class BrowserViewController: UIViewController {
         let showsHomepage = tabManager.selectedTab.map(homepageOverlayCoordinator.isHomepageTab) ?? false
         toolbarController.updateLayout(
             chromeMode: browserLayout.chromeMode,
-            isToolbarEnabled: !hidesBrowserChrome,
-            extendsContentBehindToolbar: showsHomepage,
-            keepsToolbarVisible: browserLayout.interfaceIdiom == .phone
+            isToolbarEnabled: !isShowingFullscreenMedia,
+            extendsContentBehindToolbar: showsHomepage
         )
         homepageOverlayCoordinator.updateVisibleContentInsets()
         invalidateNavigationThumbnailsIfNeeded()
@@ -357,10 +348,14 @@ final class BrowserViewController: UIViewController {
             self.sidebarCoordinator.refreshHostVisibility()
         })
         
+        let previousVerticalSizeClass = traitCollection.verticalSizeClass
+        toolbarController.isPerformingSizeTransition = true
         performContentLifecycle {
-            toolbarController.reset(animated: false)
             coordinator.animate { _ in
                 self.syncBrowserNavigationChrome(animated: false)
+                if self.shouldCollapseToolbarForSizeTransition(from: previousVerticalSizeClass) {
+                    self.toolbarController.collapseForSizeTransition()
+                }
                 self.browserChrome.syncSidebarButton(splitViewController: self.splitViewController)
                 self.tabOverview.invalidateItemLayout()
                 if !self.sidebarCoordinator.hostsSidebar {
@@ -368,6 +363,7 @@ final class BrowserViewController: UIViewController {
                 }
                 self.tabBar.setNeedsLayout()
             } completion: { _ in
+                self.toolbarController.isPerformingSizeTransition = false
                 self.syncBrowserNavigationChrome(animated: false)
                 self.browserChrome.syncSidebarButton(splitViewController: self.splitViewController)
                 self.contentView.setTransitionTransform(.identity)
@@ -385,6 +381,18 @@ final class BrowserViewController: UIViewController {
                 }
             }
         }
+    }
+    
+    private func shouldCollapseToolbarForSizeTransition(from previousVerticalSizeClass: UIUserInterfaceSizeClass) -> Bool {
+        let popoverSourceView = presentedViewController?.popoverPresentationController?.sourceView
+        let isPresentingFromToolbar = popoverSourceView?.isDescendant(of: browserChrome) ?? false
+        let becomesVerticallyCompact = previousVerticalSizeClass != .compact
+        && view.traitCollection.verticalSizeClass == .compact
+        let isShowingPage = tabManager.selectedTab?.url != nil
+        return !isPresentingFromToolbar
+        && isShowingPage
+        && becomesVerticallyCompact
+        && toolbarController.isPageTallerThanViewport
     }
     
     // MARK: - Browser Layout
@@ -409,13 +417,6 @@ final class BrowserViewController: UIViewController {
         view.addSubview(contentView)
         view.addSubview(tabOverview)
         view.addSubview(browserChrome)
-        view.addSubview(exitPageFullscreenButton)
-        NSLayoutConstraint.activate([
-            exitPageFullscreenButton.widthAnchor.constraint(equalToConstant: 44),
-            exitPageFullscreenButton.heightAnchor.constraint(equalToConstant: 44),
-            exitPageFullscreenButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-            exitPageFullscreenButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
-        ])
         contentView.configureLayout(
             topAnchor: view.topAnchor,
             bottomAnchor: view.bottomAnchor
@@ -459,11 +460,11 @@ final class BrowserViewController: UIViewController {
         }
         
         browserChrome.onBack = { [weak self] in
-            self?.toolbarController.reset(preserveManualCollapse: true)
+            self?.expandToolbarForNavigationCommand()
             self?.tabManager.goBack()
         }
         browserChrome.onForward = { [weak self] in
-            self?.toolbarController.reset(preserveManualCollapse: true)
+            self?.expandToolbarForNavigationCommand()
             self?.tabManager.goForward()
         }
         browserChrome.configureNavigationMenus(
@@ -550,7 +551,7 @@ final class BrowserViewController: UIViewController {
                 sourceRect: sourceView.bounds,
                 applicationActivities: [
                     BookmarkActivity(url: url),
-                    AddToHomepageActivity(url: url),
+                    AddToFavoritesActivity(url: url),
                     FindInPageActivity(url: url),
                     PagePrintActivity(session: tab.session, jobName: tab.title)
                 ],
@@ -560,9 +561,9 @@ final class BrowserViewController: UIViewController {
                     }
                     
                     if activityType == BookmarkActivity.identifier {
-                        self.presentBookmarkEditor(addToHomepage: false)
-                    } else if activityType == AddToHomepageActivity.identifier {
-                        self.presentBookmarkEditor(addToHomepage: true)
+                        self.presentBookmarkEditor(addToFavorites: false)
+                    } else if activityType == AddToFavoritesActivity.identifier {
+                        self.presentBookmarkEditor(addToFavorites: true)
                     } else if activityType == FindInPageActivity.identifier {
                         self.browserChrome.showActionBar(.findInPage(), animated: true)
                     }
@@ -580,7 +581,7 @@ final class BrowserViewController: UIViewController {
             self?.presentLibrary(initialSection: .bookmarks)
         }
         browserChrome.onAddBookmark = { [weak self] in
-            self?.presentBookmarkEditor(addToHomepage: false)
+            self?.presentBookmarkEditor(addToFavorites: false)
         }
         browserChrome.onDownloads = { [weak self] in
             self?.presentLibrary(initialSection: .downloads)
@@ -599,27 +600,6 @@ final class BrowserViewController: UIViewController {
             } else {
                 self.createNewTab()
             }
-        }
-        browserChrome.onPhonePageTool = { [weak self] in self?.performPhonePageTool($0) }
-        browserChrome.onPhoneMenuWillOpen = { [weak self] in
-            guard let self else { return }
-            self.updatePageActionButtons()
-            let desktop = self.tabManager.selectedTab.flatMap { tab in
-                tab.url.flatMap { self.sessionManager.isDesktopMode(for: $0, tabID: tab.id) }
-            }
-            self.browserChrome.updatePhonePageTools(
-                isDesktop: desktop,
-                isDark: self.traitCollection.userInterfaceStyle == .dark,
-                blocksImages: RuntimePreferences.blocksImages
-            )
-        }
-        browserChrome.onPhoneHome = { [weak self] in
-            guard let self, let tab = self.tabManager.selectedTab,
-                  !self.homepageOverlayCoordinator.isHomepageTab(tab) else { return }
-            self.dismissAddressBarEditingAndOverlays()
-            tab.sessionHandler.load("about:blank", opensHomepage: true)
-            self.refreshAddressBar()
-            self.homepageOverlayCoordinator.updatePresentation(animated: false)
         }
         browserChrome.onTabOverview = { [weak self] in
             self?.setTabOverviewVisible(true, animated: true)
@@ -766,8 +746,7 @@ final class BrowserViewController: UIViewController {
     }
     
     func applyBrowserLayout(animated: Bool = false) {
-        exitPageFullscreenButton.isHidden = !isShowingPageFullscreen || isShowingFullscreenMedia || tabOverview.isPresented
-        if hidesBrowserChrome {
+        if isShowingFullscreenMedia {
             applyFullscreenLayout()
         } else {
             switch browserLayout.chromeMode {
@@ -856,7 +835,7 @@ final class BrowserViewController: UIViewController {
     
     private func applyBrowserChromeLayout(animated: Bool) {
         let searchState: BrowserChrome.SearchState
-        if hidesBrowserChrome {
+        if isShowingFullscreenMedia {
             searchState = .inactive
         } else {
             searchState = overlayCoordinator.chromeStateForAddressBarScrollDismissal(layout: browserLayout)
@@ -866,7 +845,7 @@ final class BrowserViewController: UIViewController {
         browserChrome.apply(state: BrowserChrome.State(
             position: browserLayout.chromePosition,
             mode: browserLayout.chromeMode,
-            presentation: hidesBrowserChrome
+            presentation: isShowingFullscreenMedia
             ? .fullscreenMedia
             : (tabOverview.coversBrowserChrome ? .tabOverview : .browsing),
             search: searchState,
@@ -883,6 +862,7 @@ final class BrowserViewController: UIViewController {
         return BrowserLayout.resolve(
             interfaceIdiom: traitCollection.userInterfaceIdiom,
             orientation: currentViewportOrientation(),
+            addressBarPosition: Prefs.AppearanceSettings.addressBarPosition,
             in: view
         )
     }
@@ -1143,9 +1123,6 @@ final class BrowserViewController: UIViewController {
         let keyboardFrame = view.convert(frameValue.cgRectValue, from: screen.coordinateSpace)
         let keyboardOverlap = max(0, view.bounds.maxY - keyboardFrame.minY)
         let keyboardInset = max(0, keyboardOverlap - view.safeAreaInsets.bottom)
-        if keyboardInset > 0, !isHardwareKeyboardMode {
-            browserChrome.dismissPhoneMenu()
-        }
         
         let spansWindow = view.bounds.width > 0
         && keyboardFrame.width >= view.bounds.width * UX.floatingKeyboardWidthRatio
@@ -1163,12 +1140,6 @@ final class BrowserViewController: UIViewController {
         && !searchOverlayCoordinator.isFocused
         && !browserChrome.isShowingFindInPage
         && !isPresentingOverContent
-        
-        if shouldRelocateInput {
-            toolbarController.lock(for: .inputRelocation)
-        } else {
-            toolbarController.unlock(for: .inputRelocation)
-        }
         
         if shouldRelocateInput && browserLayout.interfaceIdiom == .phone {
             browserChrome.showActionBar(.keyboardDismissal, animated: false)
@@ -1196,8 +1167,6 @@ final class BrowserViewController: UIViewController {
     }
     
     @objc private func keyboardWillHide(_ notification: Notification) {
-        toolbarController.unlock(for: .inputRelocation)
-        
         if browserChrome.isShowingKeyboardDismissal {
             browserChrome.dismissActionBar(animated: false)
         }
@@ -1240,15 +1209,15 @@ final class BrowserViewController: UIViewController {
     }
     
     func updateNavigationButtons() {
-        browserChrome.updatePhoneTabCount(tabManager.activeTabs.count)
         guard let tab = tabManager.selectedTab else {
-            browserChrome.updateNavigation(canGoBack: false, canGoForward: false, canShare: false)
             contentView.setHistoryNavigation(
                 canGoBack: false,
                 canGoForward: false,
                 returnsToOpenerOnBack: false,
                 backPreviewImage: nil,
                 forwardPreviewImage: nil,
+                backRequiresToolbar: false,
+                forwardRequiresToolbar: false,
                 isNavigationGestureEnabled: false
             )
             return
@@ -1261,12 +1230,16 @@ final class BrowserViewController: UIViewController {
         )
         
         let previewImages = tab.navigationPreviewImages
+        let toolbarRequirements = tab.navigationToolbarRequirements
+        let returnsToOpenerOnBack = !tab.state.navigationState.canGoBack && tabManager.openerTab != nil
         contentView.setHistoryNavigation(
             canGoBack: tabManager.canGoBack,
             canGoForward: tab.state.navigationState.canGoForward,
-            returnsToOpenerOnBack: !tab.state.navigationState.canGoBack && tabManager.openerTab != nil,
+            returnsToOpenerOnBack: returnsToOpenerOnBack,
             backPreviewImage: tab.state.navigationState.canGoBack ? previewImages.backImage : nil,
             forwardPreviewImage: previewImages.forwardImage,
+            backRequiresToolbar: returnsToOpenerOnBack || toolbarRequirements.back,
+            forwardRequiresToolbar: toolbarRequirements.forward,
             isNavigationGestureEnabled: true
         )
     }
@@ -1275,7 +1248,6 @@ final class BrowserViewController: UIViewController {
         let readerMode = tabManager.selectedTab?.state.readerMode ?? ReaderModeState()
         let url = tabManager.selectedTab?.url.flatMap(URL.init(string:))
         
-        browserChrome.updatePhoneBookmarkAvailability(bookmarkablePageURL != nil)
         browserChrome.updatePageActions(
             canUsePageTools: url?.host != nil,
             canShowReader: readerMode.isReaderable || readerMode.isActive,
@@ -1283,37 +1255,22 @@ final class BrowserViewController: UIViewController {
         )
     }
     
-    private func performPhonePageTool(_ action: PhoneBrowserMenu.Action) {
-        switch action {
-        case .websiteMode:
-            addressBarDidRequestWebsiteModeChange(browserChrome.addressBar)
-        case .addToHomepage:
-            presentBookmarkEditor(addToHomepage: true)
-        case .theme:
-            let appearance: AppAppearance = traitCollection.userInterfaceStyle == .dark ? .light : .dark
-            Prefs.AppearanceSettings.appAppearance = appearance
-            AppAppearanceController.apply(appearance)
-        case .refresh:
-            tabManager.selectedTab?.session.reload()
-        case .fullscreen:
-            isShowingPageFullscreen = true
-            dismissAddressBarEditingAndOverlays()
-            updateBrowserLayout(animated: false)
-        case .noImages:
-            RuntimePreferences.setBlocksImages(!RuntimePreferences.blocksImages)
-            if let tab = tabManager.selectedTab, tab.shareableURL != nil {
-                tab.session.reload()
-            }
-        default:
-            break
+    private func expandToolbarForDialog(in session: GeckoSession) {
+        guard tabManager.selectedTab?.session === session else {
+            return
         }
+        
+        toolbarController.expand()
     }
-
-    @objc private func exitPageFullscreen() {
-        isShowingPageFullscreen = false
-        updateBrowserLayout(animated: false)
+    
+    func expandToolbarForNavigationCommand() {
+        guard !browserChrome.isShowingFindInPage, !tabOverview.isPresented else {
+            return
+        }
+        
+        toolbarController.expandMinimizedToolbar()
     }
-
+    
     func applyFullscreenState(_ fullScreen: Bool, for session: GeckoSession?) {
         if fullScreen {
             fullscreenSession = session
