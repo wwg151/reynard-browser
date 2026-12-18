@@ -31,6 +31,14 @@ final class HomepageViewController: UINavigationController {
         return imageView
     }()
     
+    private let wallpaperBlurView: UIVisualEffectView = {
+        let view = UIVisualEffectView(effect: nil)
+        view.isUserInteractionEnabled = false
+        view.isHidden = true
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        return view
+    }()
+    
     private var usesVibrantAppearance: Bool {
         return wallpaperImageView.image != nil
     }
@@ -158,6 +166,8 @@ final class HomepageViewController: UINavigationController {
     private func configureWallpaper() {
         wallpaperImageView.frame = view.bounds
         view.insertSubview(wallpaperImageView, at: 0)
+        wallpaperBlurView.frame = view.bounds
+        view.insertSubview(wallpaperBlurView, at: 1)
         updateWallpaper()
         
         NotificationCenter.default.addObserver(
@@ -180,12 +190,28 @@ final class HomepageViewController: UINavigationController {
     }
     
     private func updateBackgroundColor() {
-        view.backgroundColor = showsBackground ? Self.backgroundColor : .clear
+        let usesPhoneBackground = traitCollection.userInterfaceIdiom == .phone && !contentMode.isDetached
+        if usesPhoneBackground && wallpaperImageView.image == nil {
+            view.backgroundColor = .secondarySystemBackground
+        } else {
+            view.backgroundColor = showsBackground ? Self.backgroundColor : .clear
+        }
     }
     
     @objc private func updateWallpaper() {
         let showsWallpaper = Prefs.HomepageSettings.showsWallpaper && !contentMode.isDetached
         wallpaperImageView.image = showsWallpaper ? HomepageWallpaper.image : nil
+        updateBackgroundColor()
+        
+        let usesPhoneBackground = traitCollection.userInterfaceIdiom == .phone && !contentMode.isDetached
+        if usesPhoneBackground && wallpaperImageView.image != nil {
+            let usesLightText = HomepageWallpaper.foregroundColor(for: contentMode).isEqual(UIColor.white)
+            wallpaperBlurView.effect = UIBlurEffect(style: usesLightText ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+            wallpaperBlurView.isHidden = false
+        } else {
+            wallpaperBlurView.isHidden = true
+            wallpaperBlurView.effect = nil
+        }
         
         viewControllers.forEach { viewController in
             (viewController as? HomepageRootViewController)?.setUsesVibrantAppearance(usesVibrantAppearance)

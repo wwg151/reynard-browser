@@ -67,6 +67,9 @@ final class HomepageRootViewController: UIViewController {
     private var hasAppliedInitialSnapshot = false
     private var isPresentingContextMenu = false
     
+    private var startedSearchPullAtTop = false
+    private let searchPullThreshold: CGFloat = 72
+    
     var favoritesFolderGUID: String?
     var favoriteItems: [BookmarkContentSnapshot] = []
     var folderPreviewBookmarks: [String: [BookmarkSnapshot]] = [:]
@@ -367,8 +370,7 @@ final class HomepageRootViewController: UIViewController {
             case .privateBrowsing:
                 return isPrivateBrowsing
             case .favorites:
-                return Prefs.HomepageSettings.showsFavorites &&
-                (!isPrivateBrowsing || Prefs.HomepageSettings.showsFavoritesInPrivateBrowsing)
+                return !isPrivateBrowsing
             case .frequentlyVisited:
                 return Prefs.HomepageSettings.showsFrequentlyVisited &&
                 (!isPrivateBrowsing || Prefs.HomepageSettings.showsFrequentlyVisitedInPrivateBrowsing)
@@ -610,7 +612,7 @@ final class HomepageRootViewController: UIViewController {
         switch dataSource.snapshot().sectionIdentifiers[sectionIndex] {
         case .favorites:
             headerView.configure(
-                title: NSLocalizedString("Favorites", comment: ""),
+                title: NSLocalizedString("Homepage Shortcuts", comment: ""),
                 topSpacing: 0,
                 bottomSpacing: UX.favoritesTitleBottomSpacing,
                 foregroundColor: foregroundColor,
@@ -756,7 +758,7 @@ final class HomepageRootViewController: UIViewController {
         let section = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = UX.favoriteRowSpacing
         section.contentInsets.top = UX.favoriteShadowPadding
-        if folder == nil {
+        if showsSectionTitle {
             section.boundarySupplementaryItems = [makeHeaderItem()]
         }
         return section
@@ -960,6 +962,24 @@ extension HomepageRootViewController: UICollectionViewDelegate {
     }
     
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        let top = -scrollView.adjustedContentInset.top
+        startedSearchPullAtTop = folder == nil && scrollView.contentOffset.y <= top + 1 &&
+            delegate?.canPullHomepageToSearch == true
         delegate?.homepageDidStartScrolling()
+    }
+    
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate _: Bool) {
+        let startedAtTop = startedSearchPullAtTop
+        startedSearchPullAtTop = false
+        let pan = scrollView.panGestureRecognizer
+        let drag = pan.translation(in: view)
+        guard startedAtTop, pan.state != .cancelled, pan.state != .failed,
+              drag.y >= searchPullThreshold, drag.y >= abs(drag.x) * 1.5,
+              scrollView.contentOffset.y < -scrollView.adjustedContentInset.top else { return }
+        
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.viewIfLoaded?.window != nil else { return }
+            self.delegate?.homepageDidPullToSearch()
+        }
     }
 }
