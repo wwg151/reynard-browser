@@ -210,7 +210,7 @@ final class UpdatesSettingsSection {
             self?.updateProgressObservation = nil
         })
         
-        viewController.present(alert, animated: true) { [weak self, weak task] in
+        viewController.present(alert, animated: true) { [weak self, weak task, progressView] in
             guard let self,
                   let task else {
                 return

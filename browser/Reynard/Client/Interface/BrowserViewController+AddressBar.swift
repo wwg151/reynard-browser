@@ -213,6 +213,10 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
         return searchOverlayCoordinator.isFocused
     }
     
+    var isToolbarMinimized: Bool {
+        return toolbarController.isToolbarMinimized
+    }
+    
     var isTabOverviewPresented: Bool {
         return tabOverview.isPresented
     }
