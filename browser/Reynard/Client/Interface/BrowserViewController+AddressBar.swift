@@ -13,7 +13,7 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
     
     func refreshAddressBar() {
         let selectedTab = tabManager.selectedTab
-        let isHomepage = selectedTab.map { homepageOverlayCoordinator.isHomepageTab($0) } == true
+        let isHomepage = selectedTab?.showsHomepage == true
         let displayText: String?
         if !isHomepage, case let .pending(text) = selectedTab?.state.displayState {
             displayText = text.trimmingCharacters(in: .whitespacesAndNewlines)

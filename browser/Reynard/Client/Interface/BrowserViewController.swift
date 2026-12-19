@@ -642,7 +642,7 @@ final class BrowserViewController: UIViewController {
         }
         browserChrome.onPhoneHome = { [weak self] in
             guard let self, let tab = self.tabManager.selectedTab,
-                  !self.homepageOverlayCoordinator.isHomepageTab(tab) else { return }
+                  !tab.showsHomepage else { return }
             self.dismissAddressBarEditingAndOverlays()
             tab.sessionHandler.load("about:blank", opensHomepage: true)
             self.refreshAddressBar()

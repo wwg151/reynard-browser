@@ -193,7 +193,7 @@ extension BrowserViewController {
     
     var bookmarkablePageURL: URL? {
         guard let tab = tabManager.selectedTab,
-              !homepageOverlayCoordinator.isHomepageTab(tab),
+              !tab.showsHomepage,
               tab.state.loadError == nil,
               tab.state.displayState == .committed,
               let url = tab.shareableURL,

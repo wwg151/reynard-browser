@@ -440,7 +440,7 @@ extension HomepageOverlayCoordinator: HomepageSectionDelegate {
     
     var canPullHomepageToSearch: Bool {
         guard let delegate, !delegate.isHomepageTabOverviewPresented,
-              let tab = tabManager.selectedTab, isHomepageTab(tab) else {
+              let tab = tabManager.selectedTab, tab.showsHomepage else {
             return false
         }
 
