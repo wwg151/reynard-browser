@@ -316,7 +316,7 @@ extension BrowserViewController: TabThumbnailControllerDelegate {
     }
     
     func tabThumbnailController(_ controller: TabThumbnailController, showsHomepageIn tab: Tab) -> Bool {
-        return homepageOverlayCoordinator.isHomepageTab(tab)
+        return tab.showsHomepage
     }
     
     func tabThumbnailController(_ controller: TabThumbnailController, captureGeometryFor tab: Tab) -> TabThumbnailController.CaptureGeometry? {
@@ -324,7 +324,7 @@ extension BrowserViewController: TabThumbnailControllerDelegate {
             return nil
         }
         
-        let isHomepage = homepageOverlayCoordinator.isHomepageTab(tab)
+        let isHomepage = tab.showsHomepage
         return TabThumbnailController.CaptureGeometry(
             cropRect: cropRect,
             windowSize: view.bounds.size,
@@ -342,7 +342,7 @@ extension BrowserViewController: TabThumbnailControllerDelegate {
         renderThumbnailOf tab: Tab,
         completion: @escaping (UIImage?) -> Void
     ) {
-        if homepageOverlayCoordinator.isHomepageTab(tab) {
+        if tab.showsHomepage {
             homepageOverlayCoordinator.makeThumbnail(for: tab, completion: completion)
             return
         }

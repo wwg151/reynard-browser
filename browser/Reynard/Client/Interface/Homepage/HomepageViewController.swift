@@ -8,6 +8,10 @@
 import UIKit
 
 final class HomepageViewController: UINavigationController {
+    private enum UX {
+        static let toolbarNavigationBarSpacing: CGFloat = 8
+    }
+    
     private weak var homepageDelegate: HomepageSectionDelegate?
     private let rootViewController: HomepageRootViewController
     private let bookmarkStore: BookmarkStore
@@ -78,6 +82,11 @@ final class HomepageViewController: UINavigationController {
         configureWallpaper()
     }
     
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateAdditionalSafeAreaInsets()
+    }
+    
     override func setViewControllers(_ viewControllers: [UIViewController], animated: Bool) {
         super.setViewControllers(viewControllers, animated: animated)
         viewControllers.forEach { viewController in
@@ -113,6 +122,9 @@ final class HomepageViewController: UINavigationController {
         }
         
         self.visibleContentInsets = visibleContentInsets
+        if isViewLoaded {
+            updateAdditionalSafeAreaInsets()
+        }
         viewControllers.forEach { viewController in
             (viewController as? HomepageRootViewController)?.setVisibleContentInsets(visibleContentInsets)
         }
@@ -187,6 +199,22 @@ final class HomepageViewController: UINavigationController {
         navigationBar.scrollEdgeAppearance = appearance
         navigationBar.compactAppearance = appearance
         navigationBar.tintColor = foregroundColor
+    }
+    
+    private func updateAdditionalSafeAreaInsets() {
+        guard let parentView = parent?.view else {
+            return
+        }
+        
+        let parentSafeAreaFrame = parentView.convert(parentView.safeAreaLayoutGuide.layoutFrame, to: view)
+        let systemTopInset = max(0, parentSafeAreaFrame.minY - view.bounds.minY)
+        let toolbarOverlap = visibleContentInsets.top - systemTopInset
+        let additionalTopInset = toolbarOverlap > 0 ? toolbarOverlap + UX.toolbarNavigationBarSpacing : 0
+        guard additionalSafeAreaInsets.top != additionalTopInset else {
+            return
+        }
+        
+        additionalSafeAreaInsets.top = additionalTopInset
     }
     
     private func updateBackgroundColor() {

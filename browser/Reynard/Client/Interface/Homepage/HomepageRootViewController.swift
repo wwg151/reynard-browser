@@ -436,7 +436,8 @@ final class HomepageRootViewController: UIViewController {
             return
         }
         
-        let wasEmpty = dataSource.snapshot().numberOfSections == 0
+        let previousSnapshot = dataSource.snapshot()
+        let wasEmpty = previousSnapshot.numberOfSections == 0
         let snapshot = currentSnapshot()
         dataSource.apply(snapshot, animatingDifferences: animatingDifferences)
         
@@ -451,7 +452,7 @@ final class HomepageRootViewController: UIViewController {
             return
         }
         
-        reconfigureVisibleViews(in: snapshot, animatingDifferences: animatingDifferences)
+        reconfigureVisibleViews(in: snapshot, previousSnapshot: previousSnapshot, animatingDifferences: animatingDifferences)
     }
     
     private func currentSnapshot() -> NSDiffableDataSourceSnapshot<HomepageSection, HomepageItem> {
@@ -646,22 +647,27 @@ final class HomepageRootViewController: UIViewController {
     
     private func reconfigureVisibleViews(
         in snapshot: NSDiffableDataSourceSnapshot<HomepageSection, HomepageItem>,
+        previousSnapshot: NSDiffableDataSourceSnapshot<HomepageSection, HomepageItem>,
         animatingDifferences: Bool
     ) {
         let headerKind = UICollectionView.elementKindSectionHeader
         for indexPath in collectionView.indexPathsForVisibleSupplementaryElements(ofKind: headerKind) {
-            guard let headerView = collectionView.supplementaryView(forElementKind: headerKind, at: indexPath) as? HomepageSectionHeaderView else {
+            let section = snapshot.sectionIdentifiers[indexPath.section]
+            guard previousSnapshot.indexOfSection(section) != nil,
+                  let headerView = collectionView.supplementaryView(forElementKind: headerKind, at: indexPath) as? HomepageSectionHeaderView else {
                 continue
             }
             configure(headerView, forSectionAt: indexPath.section)
         }
         
         guard #available(iOS 15.0, *) else {
-            reconfigureVisibleCells()
+            reconfigureVisibleCells(previousSnapshot: previousSnapshot)
             return
         }
         
-        let visibleItems = collectionView.indexPathsForVisibleItems.compactMap(dataSource.itemIdentifier(for:))
+        let visibleItems = collectionView.indexPathsForVisibleItems
+            .compactMap(dataSource.itemIdentifier(for:))
+            .filter { previousSnapshot.indexOfItem($0) != nil }
         guard !visibleItems.isEmpty else {
             return
         }
@@ -680,10 +686,11 @@ final class HomepageRootViewController: UIViewController {
         applyReconfiguration()
     }
     
-    private func reconfigureVisibleCells() {
+    private func reconfigureVisibleCells(previousSnapshot: NSDiffableDataSourceSnapshot<HomepageSection, HomepageItem>) {
         for indexPath in collectionView.indexPathsForVisibleItems {
             guard let cell = collectionView.cellForItem(at: indexPath),
-                  let item = dataSource.itemIdentifier(for: indexPath) else {
+                  let item = dataSource.itemIdentifier(for: indexPath),
+                  previousSnapshot.indexOfItem(item) != nil else {
                 continue
             }
             configure(cell, for: item)
@@ -825,7 +832,7 @@ final class HomepageRootViewController: UIViewController {
         let effectiveVisibleContentInsets = contentMode.isDetached ? .zero : visibleContentInsets
         let topInset = folder == nil
         ? effectiveVisibleContentInsets.top + UX.topInset
-        : max(effectiveVisibleContentInsets.top, view.safeAreaInsets.top) + UX.folderTopInset
+        : view.safeAreaInsets.top + UX.folderTopInset
         let contentInset = UIEdgeInsets(
             top: topInset,
             left: 0,
