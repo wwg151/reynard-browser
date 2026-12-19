@@ -208,7 +208,7 @@ final class BookmarkStore {
     func removeHomepageShortcut(guid: String) {
         stateQueue.sync {
             if writeHomepageShortcutLocked("DELETE FROM homepage_shortcuts WHERE guid = ?;", guid: guid) {
-                postDidChange()
+                postDidChange(changedFolderGUIDs: nil)
             }
         }
     }
@@ -232,7 +232,7 @@ final class BookmarkStore {
                 rollbackTransactionLocked()
                 return false
             }
-            postDidChange()
+            postDidChange(changedFolderGUIDs: nil)
             return true
         }
     }
@@ -294,7 +294,7 @@ final class BookmarkStore {
                 if let shortcut = homepageShortcutLocked(for: url) { return shortcut }
                 if let existing = bookmarkSnapshotLocked(url: url) {
                     guard insertHomepageShortcutLocked(guid: existing.guid) else { return nil }
-                    postDidChange()
+                    postDidChange(changedFolderGUIDs: nil)
                     return existing
                 }
             }
