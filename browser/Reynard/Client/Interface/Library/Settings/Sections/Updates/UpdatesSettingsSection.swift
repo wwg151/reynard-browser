@@ -18,23 +18,15 @@ final class UpdatesSettingsSection {
         case updateNow
     }
     
-    var rowCount: Int { Row.allCases.count }
-    
-    var installedThroughTrollStore: Bool {
-        let trollStoreMarkerPath = Bundle.main.bundlePath + "/../_TrollStore"
-        return access(trollStoreMarkerPath, F_OK) == 0
-    }
-    
-    var isJailbreakBuild: Bool {
-        let markerPath = Bundle.main.bundlePath + "/jb_ptrace_jit"
-        return access(markerPath, F_OK) == 0
+    func rowCount(allowUpdate: Bool) -> Int {
+        return displayedRows(allowUpdate: allowUpdate).count
     }
     
     private var activeUpdateTask: URLSessionDownloadTask?
     private var updateProgressObservation: NSKeyValueObservation?
     
-    func rowHeight(at index: Int, in tableView: UITableView) -> CGFloat {
-        let rows = Row.allCases
+    func rowHeight(at index: Int, allowUpdate: Bool, in tableView: UITableView) -> CGFloat {
+        let rows = displayedRows(allowUpdate: allowUpdate)
         guard rows.indices.contains(index) else {
             return UITableView.automaticDimension
         }
@@ -51,7 +43,7 @@ final class UpdatesSettingsSection {
     }
     
     func cell(at index: Int, allowUpdate: Bool, tintColor: UIColor?) -> UITableViewCell {
-        let rows = Row.allCases
+        let rows = displayedRows(allowUpdate: allowUpdate)
         guard rows.indices.contains(index) else {
             return UITableViewCell()
         }
@@ -60,10 +52,7 @@ final class UpdatesSettingsSection {
         case .releaseNotes:
             return UpdateReleaseNotesCell()
         case .updateNow:
-            let title = canInstallUpdate(allowUpdate: allowUpdate)
-                ? NSLocalizedString("Update Now", comment: "")
-                : NSLocalizedString("Download", comment: "")
-            let cell = SettingsViewUtils.actionCell(title: title, tintColor: tintColor)
+            let cell = SettingsViewUtils.actionCell(title: NSLocalizedString("Update Now", comment: ""), tintColor: tintColor)
             cell.textLabel?.textAlignment = .center
             return cell
         }
@@ -103,42 +92,43 @@ final class UpdatesSettingsSection {
     }
     
     func selectRow(at index: Int, allowUpdate: Bool, from viewController: UIViewController) {
-        let rows = Row.allCases
-        guard rows.indices.contains(index), rows[index] == .updateNow,
-              let release = BrowserUpdates.shared.latestRelease else { return }
-        guard allowUpdate, let asset = release.asset(named: updateAssetName) else {
-            LibrarySharedUtils.openLinkInBrowser(release.pageURL.absoluteString, from: viewController)
+        let rows = displayedRows(allowUpdate: allowUpdate)
+        guard rows.indices.contains(index), rows[index] == .updateNow else {
             return
         }
-        beginUpdate(release: release, asset: asset, from: viewController)
+        beginUpdate(from: viewController)
     }
-
-    func canInstallUpdate(allowUpdate: Bool) -> Bool {
-        allowUpdate && BrowserUpdates.shared.latestRelease?.asset(named: updateAssetName) != nil
+    
+    private func displayedRows(allowUpdate: Bool) -> [Row] {
+        guard allowUpdate else {
+            return [.releaseNotes]
+        }
+        return Row.allCases
     }
-
-    private var updateAssetName: String {
-        guard installedThroughTrollStore else { return "Reynard.ipa" }
-        return isJailbreakBuild ? "Reynard-Jailbroken.ipa" : "Reynard-TrollStore.tipa"
-    }
-
-    private func beginUpdate(release: BrowserUpdates.Release, asset: BrowserUpdates.Release.Asset, from viewController: UIViewController) {
-        let packageURL = release.downloadURL(for: asset)
-        if installedThroughTrollStore {
-            var components = URLComponents()
-            components.scheme = "apple-magnifier"
-            components.host = "install"
-            components.queryItems = [URLQueryItem(name: "url", value: packageURL.absoluteString)]
-            if let schemeURL = components.url, UIApplication.shared.canOpenURL(schemeURL) {
+    
+    private func beginUpdate(from viewController: UIViewController) {
+        guard let updateEntry = BrowserUpdates.shared.updateEntry,
+              let packageURLString = updateEntry["downloadURL"] as? String,
+              let packageURL = URL(string: packageURLString) else {
+            AlertPresenter.show(title: NSLocalizedString("Update Unavailable", comment: ""), message: NSLocalizedString("Could not retrieve the download URL.", comment: ""), in: viewController.view.window)
+            return
+        }
+        
+        let expectedSize = updateEntry["size"] as? Int
+        if BrowserUpdates.shared.installedThroughTrollStore {
+            let encodedPackageURLString = packageURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ??
+            packageURLString
+            
+            if let schemeURL = URL(string: "apple-magnifier://install?url=" + encodedPackageURLString),
+               UIApplication.shared.canOpenURL(schemeURL) {
                 UIApplication.shared.open(schemeURL)
-            } else {
-                LibrarySharedUtils.openLinkInBrowser(release.pageURL.absoluteString, from: viewController)
+                return
             }
         } else {
             downloadUpdate(
                 from: packageURL,
-                fileName: asset.name,
-                expectedSize: asset.size > 0 ? asset.size : nil,
+                fileName: "Reynard.ipa",
+                expectedSize: expectedSize,
                 message: NSLocalizedString("When the download finishes, choose the app that you used to sideload Reynard in the share sheet to install the update.", comment: ""),
                 viewController: viewController
             )

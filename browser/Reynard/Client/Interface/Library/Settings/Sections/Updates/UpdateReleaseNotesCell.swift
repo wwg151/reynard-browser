@@ -156,22 +156,28 @@ final class UpdateReleaseNotesCell: UITableViewCell, UITextViewDelegate {
     }
     
     private func currentUpdateInfo() -> UpdateInfo {
-        let release = BrowserUpdates.shared.latestRelease
-        let sizeString = release?.asset(named: "Reynard-TrollStore.tipa").flatMap { asset in
-            asset.size > 0 ? String(format: "%.1f MB", Double(asset.size) / (1024 * 1024)) : nil
-        } ?? ""
-        return UpdateInfo(
-            appName: NSLocalizedString("Reynard Browser", comment: ""),
-            version: release?.version ?? "",
-            size: sizeString
-        )
+        var appName = NSLocalizedString("Reynard Browser", comment: "")
+        var sizeString = ""
+        
+        if let updateFeedData = BrowserUpdates.shared.sourceData,
+           let updateFeed = try? JSONSerialization.jsonObject(with: updateFeedData) as? [String: Any],
+           let appEntries = updateFeed["apps"] as? [[String: Any]],
+           let appEntry = appEntries.first,
+           let name = appEntry["name"] as? String {
+            appName = name
+        }
+        
+        if let size = BrowserUpdates.shared.updateEntry?["size"] as? Int {
+            sizeString = String(format: "%.1f MB", Double(size) / (1024 * 1024))
+        }
+        
+        return UpdateInfo(appName: appName, version: BrowserUpdates.shared.latestVersion, size: sizeString)
     }
     
     // MARK: - Release Notes
     
     private func processReleaseNotes() -> NSAttributedString {
-        guard let description = BrowserUpdates.shared.latestRelease?.body,
-              !description.isEmpty else {
+        guard let description = BrowserUpdates.shared.updateEntry?["localizedDescription"] as? String else {
             return NSAttributedString(
                 string: NSLocalizedString("No release notes available.", comment: ""),
                 attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)]
