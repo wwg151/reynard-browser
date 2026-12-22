@@ -1006,6 +1006,18 @@ final class BrowserViewController: UIViewController {
         )
         NotificationCenter.default.addObserver(
             self,
+            selector: #selector(appUpdateStatusDidChange),
+            name: .appUpdateAvailable,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appUpdateStatusDidChange),
+            name: .appVersionUnsupported,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(newTabDisplayOptionDidChange),
             name: .newTabDisplayOptionDidChange,
             object: nil
@@ -1039,6 +1051,12 @@ final class BrowserViewController: UIViewController {
     
     @objc func applyUpdateMenuButtonBadge() {
         browserChrome.setMenuButtonIndicatesUpdate(BrowserUpdates.shared.hasUpdate)
+    }
+    
+    @objc private func appUpdateStatusDidChange() {
+        LaunchState.doAfterUIBecomesActive { [weak self] in
+            self?.presentOutdatedVersionAlertIfNeeded()
+        }
     }
     
     @objc private func bookmarkStoreDidChange() {

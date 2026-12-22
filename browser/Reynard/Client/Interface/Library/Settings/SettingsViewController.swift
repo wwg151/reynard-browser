@@ -50,7 +50,7 @@ final class SettingsViewController: SettingsTableViewController {
     
     private var allowUpdate: Bool {
         let unsandboxed = getEntitlementValue("com.apple.private.security.no-sandbox")
-        return !unsandboxed || updatesSection.installedThroughTrollStore
+        return !unsandboxed || BrowserUpdates.shared.installedThroughTrollStore
     }
     
     var displayedSections: [Section] {
@@ -216,7 +216,7 @@ final class SettingsViewController: SettingsTableViewController {
         switch displayedSections[section] {
         case .updates where !updatesSection.canInstallUpdate(allowUpdate: allowUpdate):
             return updatesSection.unsupportedUpdatesFooterView()
-        case .updates where updatesSection.installedThroughTrollStore:
+        case .updates where BrowserUpdates.shared.installedThroughTrollStore:
             return updatesSection.trollStoreFooterView()
         case .jit:
             return jitSection.footerView()

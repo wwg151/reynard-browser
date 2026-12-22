@@ -57,6 +57,7 @@ final class HomepageRootViewController: UIViewController {
     let folder: BookmarkFolderSnapshot?
     private let sections: [HomepageSection]
     private var isPrivateBrowsing: Bool
+    private var showsCardsOnly = false
     private(set) var contentMode: HomepageContentMode = .embeddedNarrow
     private var visibleContentInsets: UIEdgeInsets = .zero
     private var appearanceState: AppearanceState = .disappeared
@@ -234,6 +235,19 @@ final class HomepageRootViewController: UIViewController {
         reloadData(animatingDifferences: false)
     }
     
+    func setShowsCardsOnly(_ showsCardsOnly: Bool) {
+        guard self.showsCardsOnly != showsCardsOnly else {
+            return
+        }
+        
+        self.showsCardsOnly = showsCardsOnly
+        guard isViewLoaded else {
+            return
+        }
+        
+        reloadData(animatingDifferences: false)
+    }
+    
     func setVisibleContentInsets(_ visibleContentInsets: UIEdgeInsets) {
         guard self.visibleContentInsets != visibleContentInsets else {
             return
@@ -340,8 +354,14 @@ final class HomepageRootViewController: UIViewController {
         )
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(appUpdateAvailable),
+            selector: #selector(appUpdateStatusDidChange),
             name: .appUpdateAvailable,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appUpdateStatusDidChange),
+            name: .appVersionUnsupported,
             object: nil
         )
         NotificationCenter.default.addObserver(
@@ -365,10 +385,16 @@ final class HomepageRootViewController: UIViewController {
             return sections
         }
         
+        let displayedCard = self.displayedCard
         return sections.filter { section in
+            let isHiddenSiteSection = showsCardsOnly && section.isSiteSection
+            guard !isHiddenSiteSection else {
+                return false
+            }
+            
             switch section {
-            case .privateBrowsing:
-                return isPrivateBrowsing
+            case .recommendation, .privateBrowsing:
+                return section == displayedCard
             case .favorites:
                 return !isPrivateBrowsing
             case .frequentlyVisited:
@@ -376,10 +402,21 @@ final class HomepageRootViewController: UIViewController {
                 (!isPrivateBrowsing || Prefs.HomepageSettings.showsFrequentlyVisitedInPrivateBrowsing)
             case .recentlyClosedTabs:
                 return Prefs.HomepageSettings.showsRecentlyClosedTabs && !isPrivateBrowsing
-            default:
-                return true
             }
         }
+    }
+    
+    private var displayedCard: HomepageSection? {
+        if BrowserUpdates.shared.isUnsupported {
+            return .recommendation(.updateAvailable)
+        }
+        
+        if isPrivateBrowsing {
+            return .privateBrowsing
+        }
+        
+        let recommendation = HomepageRecommendation.allCases.first(where: isRecommendationAvailable)
+        return recommendation.map { .recommendation($0) }
     }
     
     private var snapshotSections: [HomepageSection] {
@@ -491,7 +528,7 @@ final class HomepageRootViewController: UIViewController {
     private func items(for section: HomepageSection) -> [HomepageItem] {
         switch section {
         case let .recommendation(recommendation):
-            return isRecommendationShown(recommendation) ? [.recommendation(recommendation)] : []
+            return [.recommendation(recommendation)]
         case .privateBrowsing:
             return [.privateBrowsing]
         case .favorites:
@@ -505,23 +542,14 @@ final class HomepageRootViewController: UIViewController {
         }
     }
     
-    private func isRecommendationShown(_ recommendation: HomepageRecommendation) -> Bool {
+    private func isRecommendationAvailable(_ recommendation: HomepageRecommendation) -> Bool {
         switch recommendation {
-        case .performance:
-            return PerformanceRecommendationCollectionViewCell.isRecommendationShown(
-                isPrivateBrowsing: isPrivateBrowsing,
-                contentMode: contentMode
-            )
         case .updateAvailable:
-            return UpdateAvailableCollectionViewCell.isRecommendationShown(
-                isPrivateBrowsing: isPrivateBrowsing,
-                contentMode: contentMode
-            )
+            return UpdateAvailableCollectionViewCell.isAvailable
+        case .performance:
+            return PerformanceRecommendationCollectionViewCell.isAvailable
         case .donation:
-            return DonationRecommendationCollectionViewCell.isRecommendationShown(
-                isPrivateBrowsing: isPrivateBrowsing,
-                contentMode: contentMode
-            )
+            return DonationRecommendationCollectionViewCell.isAvailable
         }
     }
     
@@ -857,7 +885,7 @@ final class HomepageRootViewController: UIViewController {
         reloadData(animatingDifferences: true)
     }
     
-    @objc private func appUpdateAvailable() {
+    @objc private func appUpdateStatusDidChange() {
         reloadData(animatingDifferences: true)
     }
     
