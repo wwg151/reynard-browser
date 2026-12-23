@@ -15183,6 +15183,18 @@
             "state" : "translated",
             "value" : "Edit Folder"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯資料夾"
+          }
         }
       }
     },

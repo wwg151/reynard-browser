@@ -183,7 +183,7 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         tiles[.translate]?.accessibilityHint = NSLocalizedString("Translation Not Available", comment: "Disabled phone menu item")
         updateNavigation(canShare: false)
         updateBookmarkAvailability(false)
-        updatePageActions(canUsePageTools: false, canShowReader: false, isBookmarked: false)
+        updatePageActions(canUsePageTools: false, canShowReader: false)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -226,11 +226,14 @@ final class PhoneBrowserMenu: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         tiles[.addToHomepage]?.isEnabled = canBookmark
     }
 
-    func updatePageActions(canUsePageTools: Bool, canShowReader: Bool, isBookmarked: Bool) {
+    func updatePageActions(canUsePageTools: Bool, canShowReader: Bool) {
         for action: Action in [.refresh, .fullscreen, .find, .zoom] {
             tiles[action]?.isEnabled = canUsePageTools
         }
         tiles[.reader]?.isEnabled = canShowReader
+    }
+
+    func setPageBookmarked(_ isBookmarked: Bool) {
         tiles[.addBookmark]?.setSymbol(isBookmarked ? "bookmark.fill" : "bookmark")
     }
 

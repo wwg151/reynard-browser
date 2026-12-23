@@ -14,7 +14,6 @@ final class NewBookmarkFolderViewController: UIViewController, UITableViewDataSo
     
     private let store: BookmarkStore
     private let folder: BookmarkFolderSnapshot?
-    private let limitsToFavorites: Bool
     private var folderRows: [BookmarkFolderRow] = []
     private var selectedFolderID: String?
     
@@ -50,13 +49,11 @@ final class NewBookmarkFolderViewController: UIViewController, UITableViewDataSo
     init(
         folder: BookmarkFolderSnapshot? = nil,
         selectedFolderID: String? = nil,
-        limitsToFavorites: Bool = false,
         store: BookmarkStore = .shared
     ) {
         self.folder = folder
         self.selectedFolderID = selectedFolderID ?? folder?.parentGUID
         self.store = store
-        self.limitsToFavorites = limitsToFavorites
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -93,7 +90,7 @@ final class NewBookmarkFolderViewController: UIViewController, UITableViewDataSo
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         
-        let root = limitsToFavorites ? store.favoritesFolderHierarchy() : store.childFolders()
+        let root = store.childFolders()
         folderRows = makeBookmarkFolderRows(root: root, excluding: folder?.guid, store: store)
         if selectedFolderID == nil {
             selectedFolderID = root.parent.guid

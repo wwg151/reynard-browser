@@ -77,7 +77,7 @@ enum AddressBarMenu {
             })
             
             if !isInFavorites {
-                tabActions.append(UIAction(title: NSLocalizedString("Add to Favorites", comment: ""), image: UIImage(named: "reynard.star")) { _ in
+                tabActions.append(UIAction(title: NSLocalizedString("Add to Homepage", comment: ""), image: UIImage(named: "reynard.star")) { _ in
                     onBookmark(true)
                 })
             }
