@@ -50,6 +50,12 @@ struct BookmarkFolderSnapshot: Hashable {
     let isProtected: Bool
 }
 
+struct BookmarkState: Equatable {
+    let url: URL
+    let isBookmarked: Bool
+    let isInFavorites: Bool
+}
+
 final class BookmarkStore {
     static let shared = BookmarkStore()
     static let changedFolderGUIDsUserInfoKey = "ChangedFolderGUIDs"
@@ -61,8 +67,14 @@ final class BookmarkStore {
         static let rootFolderGUID = "root________"
         static let rootFolderTitle = "Bookmarks"
         static let favoritesFolderGUID = "favorites___"
+        static let favoritesFolderTitle = "Favorites"
     }
     
+    private static let defaultFavoriteBookmarks: [(title: String, urlString: String)] = [
+        ("Apple", "https://www.apple.com/"),
+        ("Google", "https://www.google.com/"),
+        ("YouTube", "https://youtube.com/")
+    ]
     
     private struct StorageURLs {
         let directoryURL: URL
@@ -82,7 +94,9 @@ final class BookmarkStore {
     private let fileManager: FileManager
     private let storage: StorageURLs
     private let stateQueue = DispatchQueue(label: "com.minh-ton.Reynard.BookmarkStore.Queue", qos: .userInitiated)
+    private let searchQueue = DispatchQueue(label: "com.minh-ton.Reynard.BookmarkStore.SearchQueue", qos: .userInitiated)
     private var database: OpaquePointer?
+    private var searchDatabase: OpaquePointer?
     private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     
     // MARK: - Lifecycle
@@ -107,12 +121,24 @@ final class BookmarkStore {
             openDatabaseLocked()
             configureDatabaseLocked()
             createSchemaLocked()
+            let isEmptyDatabase = isBookmarkTableEmptyLocked()
             ensureRootFolderLocked()
-            migrateLegacyFavoritesLocked()
+            if isEmptyDatabase {
+                seedDefaultBookmarksLocked()
+            }
+        }
+        
+        searchQueue.async {
+            self.openSearchDatabase()
         }
     }
     
     deinit {
+        searchQueue.sync {
+            sqlite3_close(searchDatabase)
+            searchDatabase = nil
+        }
+        
         stateQueue.sync {
             guard let database else {
                 return
@@ -167,13 +193,13 @@ final class BookmarkStore {
     }
     
     func bookmarks(matchingPrefix query: String, limit: Int) -> [BookmarkSnapshot] {
-        stateQueue.sync {
+        searchQueue.sync {
             searchBookmarksPrefixLocked(matching: query, limit: limit)
         }
     }
     
     func bookmarks(matching query: String, limit: Int) -> [BookmarkSnapshot] {
-        stateQueue.sync {
+        searchQueue.sync {
             searchBookmarksLocked(matching: query, limit: limit)
         }
     }
@@ -181,6 +207,22 @@ final class BookmarkStore {
     func bookmark(savedFor url: URL) -> BookmarkSnapshot? {
         stateQueue.sync {
             bookmarkSnapshotLocked(url: url)
+        }
+    }
+    
+    func bookmarkState(for url: URL) async -> BookmarkState {
+        await withCheckedContinuation { continuation in
+            stateQueue.async {
+                let state = BookmarkState(
+                    url: url,
+                    isBookmarked: self.bookmarkSnapshotLocked(url: url) != nil,
+                    isInFavorites: self.containsBookmarkLocked(
+                        url: url,
+                        inFolderHierarchyWithGUID: Constants.favoritesFolderGUID
+                    )
+                )
+                continuation.resume(returning: state)
+            }
         }
     }
     
@@ -197,78 +239,32 @@ final class BookmarkStore {
         }
     }
     
-    func isOnHomepage(_ url: URL) -> Bool {
-        stateQueue.sync { homepageShortcutLocked(for: url) != nil }
-    }
-
-    func homepageShortcuts() -> [BookmarkSnapshot] {
-        stateQueue.sync { homepageShortcutsLocked() }
-    }
-
-    func removeHomepageShortcut(guid: String) {
+    func isSavedInFavorites(_ url: URL) -> Bool {
         stateQueue.sync {
-            if writeHomepageShortcutLocked("DELETE FROM homepage_shortcuts WHERE guid = ?;", guid: guid) {
-                postDidChange(changedFolderGUIDs: nil)
-            }
+            containsBookmarkLocked(url: url, inFolderHierarchyWithGUID: Constants.favoritesFolderGUID)
         }
     }
-
-    func moveHomepageShortcut(guid: String, to index: Int) -> Bool {
+    
+    func favoritesFolderHierarchy() -> BookmarkFolderHierarchySnapshot {
         stateQueue.sync {
-            var shortcuts = homepageShortcutsLocked()
-            guard shortcuts.indices.contains(index),
-                  let source = shortcuts.firstIndex(where: { $0.guid == guid }),
-                  beginTransactionLocked() else { return false }
-            let shortcut = shortcuts.remove(at: source)
-            shortcuts.insert(shortcut, at: index)
-            for (position, item) in shortcuts.enumerated() {
-                let sql = "UPDATE homepage_shortcuts SET position = \(position) WHERE guid = ?;"
-                guard writeHomepageShortcutLocked(sql, guid: item.guid) else {
-                    rollbackTransactionLocked()
-                    return false
-                }
-            }
-            guard commitTransactionLocked() else {
-                rollbackTransactionLocked()
-                return false
-            }
-            postDidChange(changedFolderGUIDs: nil)
-            return true
+            let parent = folderSnapshotLocked(guid: Constants.favoritesFolderGUID) ?? rootFolderSnapshotLocked()
+            return BookmarkFolderHierarchySnapshot(
+                parent: parent,
+                items: fetchChildFoldersLocked(parentGUID: parent.guid)
+            )
         }
     }
-
-    private func homepageShortcutLocked(for url: URL) -> BookmarkSnapshot? {
-        let key = URLUtils.normalizedURLStringForMatching(from: url.absoluteString)
-        return homepageShortcutsLocked().first {
-            URLUtils.normalizedURLStringForMatching(from: $0.url.absoluteString) == key
+    
+    func favoritesFolderContents() -> BookmarkFolderContentsSnapshot {
+        stateQueue.sync {
+            let parent = folderSnapshotLocked(guid: Constants.favoritesFolderGUID) ?? rootFolderSnapshotLocked()
+            return BookmarkFolderContentsSnapshot(
+                parent: parent,
+                items: fetchFolderContentsLocked(parentGUID: parent.guid)
+            )
         }
     }
-
-    private func homepageShortcutsLocked() -> [BookmarkSnapshot] {
-        let sql = """
-            SELECT b.id, b.guid, b.date_added, b.parentid, b.parentName, b.title, b.url
-            FROM homepage_shortcuts AS h JOIN bookmarks AS b ON b.guid = h.guid
-            ORDER BY h.position, b.id;
-            """
-        guard let statement = prepareStatementLocked(sql) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        return readBookmarkSnapshotsLocked(from: statement)
-    }
-
-    private func writeHomepageShortcutLocked(_ sql: String, guid: String) -> Bool {
-        guard let statement = prepareStatementLocked(sql) else { return false }
-        defer { sqlite3_finalize(statement) }
-        bind(guid, to: statement, at: 1)
-        return sqlite3_step(statement) == SQLITE_DONE
-    }
-
-    private func insertHomepageShortcutLocked(guid: String) -> Bool {
-        writeHomepageShortcutLocked("""
-            INSERT OR IGNORE INTO homepage_shortcuts (guid, position)
-            VALUES (?, (SELECT COALESCE(MAX(position), -1) + 1 FROM homepage_shortcuts));
-            """, guid: guid)
-    }
-
+    
     func contents(of parentGUID: String? = nil) -> BookmarkFolderContentsSnapshot {
         stateQueue.sync {
             let requestedParentGUID = resolvedParentGUID(for: parentGUID)
@@ -283,21 +279,13 @@ final class BookmarkStore {
     // MARK: - Bookmark Mutations
     
     @discardableResult
-    func addBookmark(title: String, url: URL, to parentGUID: String? = nil, addToHomepage: Bool = false) -> BookmarkSnapshot? {
+    func addBookmark(title: String, url: URL, to parentGUID: String? = nil) -> BookmarkSnapshot? {
         let normalizedTitle = bookmarkTitle(title, fallbackURL: url)
         guard URLUtils.isAbsoluteURL(url), !normalizedTitle.isEmpty else {
             return nil
         }
         
         return stateQueue.sync {
-            if addToHomepage {
-                if let shortcut = homepageShortcutLocked(for: url) { return shortcut }
-                if let existing = bookmarkSnapshotLocked(url: url) {
-                    guard insertHomepageShortcutLocked(guid: existing.guid) else { return nil }
-                    postDidChange(changedFolderGUIDs: nil)
-                    return existing
-                }
-            }
             guard let parent = folderRecordLocked(guid: resolvedParentGUID(for: parentGUID)) else {
                 return nil
             }
@@ -323,11 +311,6 @@ final class BookmarkStore {
                 return nil
             }
             
-            if addToHomepage && !insertHomepageShortcutLocked(guid: guid) {
-                rollbackTransactionLocked()
-                return nil
-            }
-
             guard commitTransactionLocked() else {
                 rollbackTransactionLocked()
                 return nil
@@ -340,9 +323,7 @@ final class BookmarkStore {
     }
     
     @discardableResult
-    func updateBookmark(
-        guid: String, title: String, url: URL, parentGUID: String? = nil, removeFromHomepage: Bool = false
-    ) -> BookmarkSnapshot? {
+    func updateBookmark(guid: String, title: String, url: URL, parentGUID: String? = nil) -> BookmarkSnapshot? {
         let normalizedTitle = bookmarkTitle(title, fallbackURL: url)
         guard URLUtils.isAbsoluteURL(url), !normalizedTitle.isEmpty else {
             return nil
@@ -360,24 +341,8 @@ final class BookmarkStore {
                 return nil
             }
             
-            if currentPlacement?.parentGUID != parent.guid {
-                if let currentPlacement {
-                    guard deleteStructureEntryLocked(childGUID: guid),
-                          compactStructureIndicesLocked(parentGUID: currentPlacement.parentGUID, afterRemovingIndex: currentPlacement.index) else {
-                        rollbackTransactionLocked()
-                        return nil
-                    }
-                }
-                
-                let newIndex = nextChildIndexLocked(parentGUID: parent.guid)
-                guard insertStructureEntryLocked(parentGUID: parent.guid, childGUID: guid, index: newIndex) else {
-                    rollbackTransactionLocked()
-                    return nil
-                }
-            }
-            
-            guard updateBookmarkLocked(guid: guid, title: normalizedTitle, url: url, parentGUID: parent.guid, parentName: parent.title),
-                  !removeFromHomepage || writeHomepageShortcutLocked("DELETE FROM homepage_shortcuts WHERE guid = ?;", guid: guid) else {
+            guard moveStructureEntryLocked(childGUID: guid, from: currentPlacement, to: parent.guid),
+                  updateBookmarkLocked(guid: guid, title: normalizedTitle, url: url, parentGUID: parent.guid, parentName: parent.title) else {
                 rollbackTransactionLocked()
                 return nil
             }
@@ -495,6 +460,44 @@ final class BookmarkStore {
     }
     
     @discardableResult
+    func updateFolder(guid: String, title: String, parentGUID: String? = nil) -> BookmarkFolderSnapshot? {
+        let normalizedTitle = normalizedFolderTitle(title)
+        guard !isProtectedFolderGUID(guid), !normalizedTitle.isEmpty else {
+            return nil
+        }
+        
+        return stateQueue.sync {
+            guard nodeTypeLocked(guid: guid) == .folder,
+                  let parent = folderRecordLocked(guid: resolvedParentGUID(for: parentGUID)),
+                  !isFolderLocked(guid: parent.guid, inHierarchyOf: guid) else {
+                return nil
+            }
+            
+            let currentPlacement = placementLocked(childGUID: guid)
+            
+            guard beginTransactionLocked() else {
+                return nil
+            }
+            
+            guard moveStructureEntryLocked(childGUID: guid, from: currentPlacement, to: parent.guid),
+                  updateFolderLocked(guid: guid, title: normalizedTitle, parentGUID: parent.guid, parentName: parent.title),
+                  updateParentNameLocked(parentGUID: guid, parentName: normalizedTitle) else {
+                rollbackTransactionLocked()
+                return nil
+            }
+            
+            guard commitTransactionLocked() else {
+                rollbackTransactionLocked()
+                return nil
+            }
+            
+            let snapshot = folderSnapshotLocked(guid: guid)
+            postDidChange(changedFolderGUIDs: Set([guid, currentPlacement?.parentGUID, parent.guid].compactMap { $0 }))
+            return snapshot
+        }
+    }
+    
+    @discardableResult
     func removeFolder(guid: String) -> Bool {
         guard !isProtectedFolderGUID(guid) else {
             return false
@@ -516,17 +519,25 @@ final class BookmarkStore {
             return
         }
         
+        database = openDatabase(flags: SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX)
+    }
+    
+    private func openSearchDatabase() {
+        searchDatabase = openDatabase(flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+        sqlite3_busy_timeout(searchDatabase, 2_500)
+    }
+    
+    private func openDatabase(flags: Int32) -> OpaquePointer? {
         var database: OpaquePointer?
-        let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(storage.databaseURL.path, &database, flags, nil) == SQLITE_OK else {
             if let database {
                 sqlite3_close(database)
             }
             assertionFailure("Failed to open Bookmarks database")
-            return
+            return nil
         }
         
-        self.database = database
+        return database
     }
     
     private func configureDatabaseLocked() {
@@ -564,11 +575,6 @@ final class BookmarkStore {
    UNIQUE(parent, idx)
   );
   
-  CREATE TABLE IF NOT EXISTS homepage_shortcuts (
-   guid TEXT PRIMARY KEY NOT NULL REFERENCES \(Constants.bookmarkTableName)(guid) ON DELETE CASCADE,
-   position INTEGER NOT NULL
-  );
-
   CREATE INDEX IF NOT EXISTS idx_bookmarks_parent_type_date ON \(Constants.bookmarkTableName)(parentid, type, date_added DESC, id DESC);
   CREATE INDEX IF NOT EXISTS idx_bookmarks_type_date ON \(Constants.bookmarkTableName)(type, date_added DESC, id DESC);
   CREATE INDEX IF NOT EXISTS idx_bookmarks_host_date ON \(Constants.bookmarkTableName)(type, host, date_added DESC, id DESC);
@@ -619,35 +625,57 @@ final class BookmarkStore {
         )
     }
     
-    private func migrateLegacyFavoritesLocked() {
-        let legacy = Constants.favoritesFolderGUID
-        let root = Constants.rootFolderGUID
-        guard folderRecordLocked(guid: legacy) != nil, beginTransactionLocked() else { return }
-
-        let oldPlacement = placementLocked(childGUID: legacy)
-        // Keep the original GUIDs so homepage shortcuts and nested folders remain linked.
-        let moveChildren = """
-        UPDATE bookmarks SET parentid = '\(root)', parentName = '\(Constants.rootFolderTitle)'
-        WHERE parentid = '\(legacy)';
-        """
-        let nextIndex = nextChildIndexLocked(parentGUID: root)
-        let movePlacements = """
-        UPDATE bookmark_structure SET parent = '\(root)', idx = idx + \(nextIndex)
-        WHERE parent = '\(legacy)';
-        """
-        guard executeLocked(moveChildren), executeLocked(movePlacements),
-              deleteNodeLocked(guid: legacy, expectedType: .folder) else {
+    private func seedDefaultBookmarksLocked() {
+        guard let rootFolder = folderRecordLocked(guid: Constants.rootFolderGUID) else {
+            return
+        }
+        
+        let createdAt = Date()
+        
+        guard beginTransactionLocked() else {
+            return
+        }
+        
+        guard insertNodeLocked(
+            guid: Constants.favoritesFolderGUID,
+            type: .folder,
+            dateAdded: createdAt,
+            parentGUID: rootFolder.guid,
+            parentName: rootFolder.title,
+            title: Constants.favoritesFolderTitle,
+            url: nil
+        ), insertStructureEntryLocked(parentGUID: rootFolder.guid, childGUID: Constants.favoritesFolderGUID, index: 0) else {
             rollbackTransactionLocked()
             return
         }
-        if let oldPlacement,
-           !compactStructureIndicesLocked(parentGUID: oldPlacement.parentGUID, afterRemovingIndex: oldPlacement.index) {
+        
+        for (index, bookmark) in Self.defaultFavoriteBookmarks.enumerated() {
+            guard let url = URL(string: bookmark.urlString) else {
+                rollbackTransactionLocked()
+                return
+            }
+            
+            let bookmarkGUID = makeGUID()
+            guard insertNodeLocked(
+                guid: bookmarkGUID,
+                type: .bookmark,
+                dateAdded: createdAt,
+                parentGUID: Constants.favoritesFolderGUID,
+                parentName: Constants.favoritesFolderTitle,
+                title: bookmark.title,
+                url: url
+            ), insertStructureEntryLocked(parentGUID: Constants.favoritesFolderGUID, childGUID: bookmarkGUID, index: index) else {
+                rollbackTransactionLocked()
+                return
+            }
+        }
+        
+        guard commitTransactionLocked() else {
             rollbackTransactionLocked()
             return
         }
-        if !commitTransactionLocked() { rollbackTransactionLocked() }
     }
-
+    
     // MARK: - Search
     
     private func searchBookmarksPrefixLocked(matching query: String, limit: Int) -> [BookmarkSnapshot] {
@@ -659,7 +687,7 @@ final class BookmarkStore {
         let escapedTitlePrefix = "\(escapedLikePattern(normalizedQuery))%"
         let escapedURLPrefix = "\(escapedLikePattern(URLUtils.normalizedURLStringForMatching(from: normalizedQuery)))%"
         
-        guard let statement = prepareStatementLocked(
+        guard let statement = prepareStatement(
    """
    SELECT id, guid, date_added, parentid, parentName, title, url
    FROM \(Constants.bookmarkTableName)
@@ -670,7 +698,8 @@ final class BookmarkStore {
      )
    ORDER BY date_added DESC, id DESC
    LIMIT ?;
-   """
+   """,
+            in: searchDatabase
         ) else {
             return []
         }
@@ -718,7 +747,7 @@ final class BookmarkStore {
     private func heuristicMatchesLocked(matching query: String, limit: Int) -> [BookmarkSnapshot] {
         if isHostOnlyQuery(query) {
             let upperBound = query + "\u{FFFF}"
-            guard let statement = prepareStatementLocked(
+            guard let statement = prepareStatement(
     """
     SELECT id, guid, date_added, parentid, parentName, title, url
     FROM \(Constants.bookmarkTableName)
@@ -727,7 +756,8 @@ final class BookmarkStore {
       AND host < ?
     ORDER BY date_added DESC, id DESC
     LIMIT ?;
-    """
+    """,
+                in: searchDatabase
             ) else {
                 return []
             }
@@ -755,7 +785,7 @@ final class BookmarkStore {
         let normalizedHost = urlComponents.hostAndPort.lowercased()
         let strippedPrefix = normalizedHost + urlComponents.suffix
         let upperBound = strippedPrefix + "\u{FFFF}"
-        guard let statement = prepareStatementLocked(
+        guard let statement = prepareStatement(
    """
    SELECT id, guid, date_added, parentid, parentName, title, url
    FROM \(Constants.bookmarkTableName)
@@ -765,7 +795,8 @@ final class BookmarkStore {
      AND stripped_url < ?
    ORDER BY date_added DESC, id DESC
    LIMIT ?;
-   """
+   """,
+            in: searchDatabase
         ) else {
             return []
         }
@@ -810,6 +841,39 @@ final class BookmarkStore {
         return readBookmarkSnapshotsLocked(from: statement).first
     }
     
+    private func containsBookmarkLocked(url: URL, inFolderHierarchyWithGUID folderGUID: String) -> Bool {
+        let urlString = url.absoluteString
+        guard let statement = prepareStatementLocked(
+   """
+   WITH RECURSIVE descendants(guid) AS (
+    SELECT ?
+    UNION ALL
+    SELECT s.child
+    FROM \(Constants.structureTableName) AS s
+    JOIN descendants AS d ON s.parent = d.guid
+   )
+   SELECT 1
+   FROM \(Constants.bookmarkTableName) AS b
+   JOIN descendants AS d ON d.guid = b.guid
+   WHERE b.type = ?
+     AND (b.url = ? OR b.stripped_url = ?)
+   LIMIT 1;
+   """
+        ) else {
+            return false
+        }
+        
+        defer {
+            sqlite3_finalize(statement)
+        }
+        
+        bind(folderGUID, to: statement, at: 1)
+        sqlite3_bind_int64(statement, 2, BookmarkNodeType.bookmark.rawValue)
+        bind(urlString, to: statement, at: 3)
+        bind(URLUtils.normalizedURLStringForMatching(from: urlString), to: statement, at: 4)
+        return sqlite3_step(statement) == SQLITE_ROW
+    }
+    
     private func rankedMatchesLocked(matching query: String, limit: Int) -> [BookmarkSnapshot] {
         let tokens = query
             .split(whereSeparator: \Character.isWhitespace)
@@ -821,7 +885,7 @@ final class BookmarkStore {
         }
         
         let conditions = Array(
-            repeating: "(title LIKE ? COLLATE NOCASE OR url LIKE ? COLLATE NOCASE OR stripped_url LIKE ? COLLATE NOCASE OR host LIKE ? COLLATE NOCASE)",
+            repeating: "(title LIKE ? COLLATE NOCASE ESCAPE '\\' OR url LIKE ? COLLATE NOCASE ESCAPE '\\' OR stripped_url LIKE ? COLLATE NOCASE ESCAPE '\\' OR host LIKE ? COLLATE NOCASE ESCAPE '\\')",
             count: tokens.count
         ).joined(separator: " AND ")
         let sql = """
@@ -833,7 +897,7 @@ final class BookmarkStore {
   LIMIT ?;
   """
         
-        guard let statement = prepareStatementLocked(sql) else {
+        guard let statement = prepareStatement(sql, in: searchDatabase) else {
             return []
         }
         
@@ -1040,6 +1104,19 @@ final class BookmarkStore {
         )
     }
     
+    private func isFolderLocked(guid: String, inHierarchyOf ancestorGUID: String) -> Bool {
+        var currentGUID: String? = guid
+        while let folderGUID = currentGUID {
+            if folderGUID == ancestorGUID {
+                return true
+            }
+            
+            currentGUID = placementLocked(childGUID: folderGUID)?.parentGUID
+        }
+        
+        return false
+    }
+    
     private func nextChildIndexLocked(parentGUID: String) -> Int {
         guard let statement = prepareStatementLocked(
    """
@@ -1146,6 +1223,22 @@ final class BookmarkStore {
         return sqlite3_step(statement) == SQLITE_DONE
     }
     
+    private func moveStructureEntryLocked(childGUID: String, from placement: PlacementRecord?, to parentGUID: String) -> Bool {
+        guard placement?.parentGUID != parentGUID else {
+            return true
+        }
+        
+        if let placement {
+            guard deleteStructureEntryLocked(childGUID: childGUID),
+                  compactStructureIndicesLocked(parentGUID: placement.parentGUID, afterRemovingIndex: placement.index) else {
+                return false
+            }
+        }
+        
+        let newIndex = nextChildIndexLocked(parentGUID: parentGUID)
+        return insertStructureEntryLocked(parentGUID: parentGUID, childGUID: childGUID, index: newIndex)
+    }
+    
     private func updateBookmarkLocked(guid: String, title: String, url: URL, parentGUID: String, parentName: String) -> Bool {
         guard let statement = prepareStatementLocked(
    """
@@ -1176,6 +1269,53 @@ final class BookmarkStore {
         bind(guid, to: statement, at: 7)
         sqlite3_bind_int64(statement, 8, BookmarkNodeType.bookmark.rawValue)
         
+        return sqlite3_step(statement) == SQLITE_DONE
+    }
+    
+    private func updateFolderLocked(guid: String, title: String, parentGUID: String, parentName: String) -> Bool {
+        guard let statement = prepareStatementLocked(
+   """
+   UPDATE \(Constants.bookmarkTableName)
+   SET parentid = ?,
+    parentName = ?,
+    title = ?
+   WHERE guid = ?
+     AND type = ?;
+   """
+        ) else {
+            return false
+        }
+        
+        defer {
+            sqlite3_finalize(statement)
+        }
+        
+        bind(parentGUID, to: statement, at: 1)
+        bind(parentName, to: statement, at: 2)
+        bind(title, to: statement, at: 3)
+        bind(guid, to: statement, at: 4)
+        sqlite3_bind_int64(statement, 5, BookmarkNodeType.folder.rawValue)
+        
+        return sqlite3_step(statement) == SQLITE_DONE
+    }
+    
+    private func updateParentNameLocked(parentGUID: String, parentName: String) -> Bool {
+        guard let statement = prepareStatementLocked(
+   """
+   UPDATE \(Constants.bookmarkTableName)
+   SET parentName = ?
+   WHERE parentid = ?;
+   """
+        ) else {
+            return false
+        }
+        
+        defer {
+            sqlite3_finalize(statement)
+        }
+        
+        bind(parentName, to: statement, at: 1)
+        bind(parentGUID, to: statement, at: 2)
         return sqlite3_step(statement) == SQLITE_DONE
     }
     
@@ -1481,6 +1621,27 @@ final class BookmarkStore {
         return BookmarkNodeType(rawValue: sqlite3_column_int64(statement, 0))
     }
     
+    private func isBookmarkTableEmptyLocked() -> Bool {
+        guard let statement = prepareStatementLocked(
+   """
+   SELECT COUNT(*)
+   FROM \(Constants.bookmarkTableName);
+   """
+        ) else {
+            return false
+        }
+        
+        defer {
+            sqlite3_finalize(statement)
+        }
+        
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            return false
+        }
+        
+        return sqlite3_column_int64(statement, 0) == 0
+    }
+    
     // MARK: - Transactions
     
     private func isProtectedFolderGUID(_ guid: String) -> Bool {
@@ -1515,6 +1676,10 @@ final class BookmarkStore {
     }
     
     private func prepareStatementLocked(_ sql: String) -> OpaquePointer? {
+        return prepareStatement(sql, in: database)
+    }
+    
+    private func prepareStatement(_ sql: String, in database: OpaquePointer?) -> OpaquePointer? {
         guard let database else {
             return nil
         }

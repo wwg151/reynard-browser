@@ -19,8 +19,7 @@ extension HomepageRootViewController {
     // MARK: - Favorites
     
     var displayedFavoriteItems: [BookmarkContentSnapshot] {
-        guard showsSectionTitle,
-              hasExpandableFavorites,
+        guard hasExpandableFavorites,
               !showsExpandedFavorites else {
             return favoriteItems
         }
@@ -29,30 +28,22 @@ extension HomepageRootViewController {
     }
     
     var favoritesExpansionButtonTitle: String? {
-        guard showsSectionTitle, hasExpandableFavorites else {
+        guard hasExpandableFavorites else {
             return nil
         }
         
         return showsExpandedFavorites ? NSLocalizedString("Show Less", comment: "") : NSLocalizedString("Show All", comment: "")
     }
     
-    var showsSectionTitle: Bool {
-        return folder == nil && traitCollection.userInterfaceIdiom != .phone
-    }
-    
-    var displaysHomepageShortcuts: Bool {
-        return folder == nil
-    }
-    
     func reloadFavoriteItems() {
-        guard let folder else {
-            favoritesFolderGUID = nil
-            favoriteItems = bookmarkStore.homepageShortcuts().map(BookmarkContentSnapshot.bookmark)
-            collapseFavoritesIfNeeded()
-            return
+        let contents: BookmarkFolderContentsSnapshot
+        if let folder {
+            contents = bookmarkStore.contents(of: folder.guid)
+            title = contents.parent.title
+        } else {
+            contents = bookmarkStore.favoritesFolderContents()
         }
         
-        let contents = bookmarkStore.contents(of: folder.guid)
         favoritesFolderGUID = contents.parent.guid
         favoriteItems = contents.items
         folderPreviewBookmarks = Dictionary(uniqueKeysWithValues: favoriteItems.compactMap { item in
@@ -131,12 +122,27 @@ extension HomepageRootViewController {
     
     static func preloadFavoriteFavicons() {
         let bookmarkStore = BookmarkStore.shared
-        let favoriteURLs = bookmarkStore.homepageShortcuts().prefix(60).map { $0.url }
-        FaviconStore.shared.preloadFavicons(for: Array(favoriteURLs))
+        let favoriteURLs = bookmarkStore.favoritesFolderContents().items.prefix(60).flatMap { item -> [URL] in
+            switch item {
+            case let .bookmark(bookmark):
+                return [bookmark.url]
+            case let .folder(folder):
+                let childBookmarkURLs = bookmarkStore.contents(of: folder.guid).items.compactMap { child -> URL? in
+                    guard case let .bookmark(bookmark) = child else {
+                        return nil
+                    }
+                    
+                    return bookmark.url
+                }
+                return Array(childBookmarkURLs.prefix(4))
+            }
+        }
+        
+        FaviconStore.shared.preloadFavicons(for: favoriteURLs)
     }
     
     private var collapsedFavoriteItemLimit: Int {
-        return 2 * contentMode.favoriteColumnCount
+        return Prefs.HomepageSettings.favoriteRowCount * contentMode.favoriteColumnCount
     }
     
     private var hasExpandableFavorites: Bool {
@@ -164,7 +170,6 @@ extension HomepageRootViewController {
         case let .bookmark(bookmark):
             return FavoritesItemActions.configuration(
                 for: bookmark,
-                removesFromHomepage: displaysHomepageShortcuts,
                 openInNewTab: { [weak self] in
                     self?.delegate?.homepageDidRequestOpenURL(bookmark.url, disposition: .newTab)
                 },
@@ -179,21 +184,27 @@ extension HomepageRootViewController {
                     self?.delegate?.homepageDidRequestShareURL(url, sourceView: previewView)
                 },
                 editBookmark: { [weak self] in
-                    self?.presentBookmarkEditor(for: bookmark)
+                    guard let self else {
+                        return
+                    }
+                    
+                    self.presentEditor(EditBookmarkViewController(bookmark: bookmark, store: self.bookmarkStore))
                 },
                 deleteBookmark: { [weak self] in
-                    guard let self else { return }
-                    if self.displaysHomepageShortcuts {
-                        self.bookmarkStore.removeHomepageShortcut(guid: bookmark.guid)
-                    } else {
-                        _ = self.bookmarkStore.removeBookmark(guid: bookmark.guid)
-                    }
+                    _ = self?.bookmarkStore.removeBookmark(guid: bookmark.guid)
                 }
             )
             
         case let .folder(folder):
             return FavoritesItemActions.configuration(
                 for: folder,
+                editFolder: { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    
+                    self.presentEditor(NewBookmarkFolderViewController(folder: folder, store: self.bookmarkStore))
+                },
                 deleteFolder: { [weak self] in
                     _ = self?.bookmarkStore.removeFolder(guid: folder.guid)
                 }
@@ -214,10 +225,7 @@ extension HomepageRootViewController {
         return UITargetedPreview(view: cell.contextMenuPreviewView)
     }
     
-    private func presentBookmarkEditor(for bookmark: BookmarkSnapshot) {
-        let viewController = EditBookmarkViewController(
-            bookmark: bookmark, store: bookmarkStore, editsHomepageShortcut: displaysHomepageShortcuts
-        )
+    private func presentEditor(_ viewController: UIViewController) {
         let navigationController = UINavigationController(rootViewController: viewController)
         navigationController.modalPresentationStyle = .pageSheet
         UIApplication.shared.topViewController(in: view.window)?.present(navigationController, animated: true)
@@ -312,7 +320,8 @@ extension HomepageRootViewController: UICollectionViewDropDelegate {
         guard let destinationIndexPath = coordinator.destinationIndexPath,
               let dropItem = coordinator.items.first,
               let item = draggedFavoriteItem(in: coordinator.session),
-              let sourceIndex = favoriteItems.firstIndex(where: { $0.guid == item.guid }) else {
+              let sourceIndex = favoriteItems.firstIndex(where: { $0.guid == item.guid }),
+              let favoritesFolderGUID else {
             return
         }
         
@@ -322,16 +331,7 @@ extension HomepageRootViewController: UICollectionViewDropDelegate {
         ? destinationIndexPath.item - 1
         : destinationIndexPath.item
         
-        if displaysHomepageShortcuts {
-            if !bookmarkStore.moveHomepageShortcut(guid: item.guid, to: destinationIndex) {
-                reloadFavoriteItems()
-            }
-        } else {
-            guard let favoritesFolderGUID else {
-                return
-            }
-            _ = bookmarkStore.moveBookmarkItem(guid: item.guid, to: destinationIndex, in: favoritesFolderGUID)
-        }
+        _ = bookmarkStore.moveBookmarkItem(guid: item.guid, to: destinationIndex, in: favoritesFolderGUID)
         reloadFavoriteItems()
         applySnapshot(animatingDifferences: true)
         coordinator.drop(dropItem.dragItem, toItemAt: IndexPath(item: destinationIndex, section: destinationIndexPath.section))
