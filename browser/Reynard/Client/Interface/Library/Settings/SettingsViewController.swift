@@ -44,9 +44,6 @@ final class SettingsViewController: SettingsTableViewController {
     private let dataManagementSection = DataManagementSettingsSection()
     private let advancedSection = AdvancedSettingsSection()
     private let aboutSection = AboutSettingsSection()
-    private var isSettingsVisible = false
-    private var awaitsManualUpdateCheck = false
-    private var lastShownUpdateTag: String?
     
     private var allowUpdate: Bool {
         let unsandboxed = getEntitlementValue("com.apple.private.security.no-sandbox")
@@ -82,9 +79,7 @@ final class SettingsViewController: SettingsTableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         observeJITMode()
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(reloadUpdates), name: BrowserUpdates.checkDidChange, object: nil
-        )
+        observeAppUpdate()
         jitSection.refreshDisplayedState()
     }
     
@@ -94,17 +89,6 @@ final class SettingsViewController: SettingsTableViewController {
         tableView.reloadData()
     }
     
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        isSettingsVisible = true
-        showUpdateSectionIfNeeded(animated: false)
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        isSettingsVisible = false
-    }
-
     // MARK: - Table Data Source
     
     override func numberOfSections(in tableView: UITableView) -> Int {
@@ -118,7 +102,7 @@ final class SettingsViewController: SettingsTableViewController {
         
         switch displayedSections[section] {
         case .updates:
-            return updatesSection.rowCount
+            return updatesSection.rowCount(allowUpdate: allowUpdate)
         case .jit:
             return jitSection.rowCount
         case .general:
@@ -173,7 +157,7 @@ final class SettingsViewController: SettingsTableViewController {
     // MARK: - Table Delegate
     
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
+        defer { tableView.deselectRow(at: indexPath, animated: true) }
         guard displayedSections.indices.contains(indexPath.section) else {
             return
         }
@@ -192,12 +176,7 @@ final class SettingsViewController: SettingsTableViewController {
         case .advanced:
             advancedSection.selectRow(at: indexPath.row, from: self)
         case .about:
-            if aboutSection.isUpdateCheckRow(at: indexPath.row) {
-                awaitsManualUpdateCheck = true
-                BrowserUpdates.shared.fetchUpdates()
-            } else {
-                aboutSection.selectRow(at: indexPath.row, from: self)
-            }
+            aboutSection.selectRow(at: indexPath.row, from: self)
         }
     }
     
@@ -214,7 +193,7 @@ final class SettingsViewController: SettingsTableViewController {
         }
         
         switch displayedSections[section] {
-        case .updates where !updatesSection.canInstallUpdate(allowUpdate: allowUpdate):
+        case .updates where !allowUpdate:
             return updatesSection.unsupportedUpdatesFooterView()
         case .updates where BrowserUpdates.shared.installedThroughTrollStore:
             return updatesSection.trollStoreFooterView()
@@ -231,38 +210,7 @@ final class SettingsViewController: SettingsTableViewController {
             return UITableView.automaticDimension
         }
         
-        return updatesSection.rowHeight(at: indexPath.row, in: tableView)
-    }
-
-    @objc private func reloadUpdates() {
-        let updates = BrowserUpdates.shared
-        let finished = updates.checkState != .checking
-        if updates.latestRelease == nil || (awaitsManualUpdateCheck && updates.checkState == .available) {
-            lastShownUpdateTag = nil
-        }
-        if finished {
-            awaitsManualUpdateCheck = false
-        }
-        tableView.reloadData()
-        if finished {
-            showUpdateSectionIfNeeded(animated: true)
-        }
-    }
-
-    private func showUpdateSectionIfNeeded(animated: Bool) {
-        guard isSettingsVisible,
-              let tag = BrowserUpdates.shared.latestRelease?.tagName,
-              tag != lastShownUpdateTag,
-              let section = displayedSections.firstIndex(of: .updates) else { return }
-
-        tableView.layoutIfNeeded()
-        let sectionTop = tableView.rect(forSection: section).minY
-        let insets = tableView.adjustedContentInset
-        let minY = -insets.top
-        let maxY = max(minY, tableView.contentSize.height - tableView.bounds.height + insets.bottom)
-        lastShownUpdateTag = tag
-        let adjustedY = min(maxY, max(minY, sectionTop - insets.top))
-        tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: adjustedY), animated: animated)
+        return updatesSection.rowHeight(at: indexPath.row, allowUpdate: allowUpdate, in: tableView)
     }
     
     // MARK: - View Setup
@@ -286,15 +234,28 @@ final class SettingsViewController: SettingsTableViewController {
         tableView.reloadData()
     }
     
+    private func observeAppUpdate() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appUpdateDidBecomeAvailable),
+            name: .appUpdateAvailable,
+            object: nil
+        )
+    }
+    
+    @objc private func appUpdateDidBecomeAvailable() {
+        tableView.reloadData()
+    }
+    
     @objc private func revealExperimentalFeatures(_ gestureRecognizer: UITapGestureRecognizer) {
         guard gestureRecognizer.state == .ended,
-              let row = aboutSection.revealExperimentalFeatures(),
+              aboutSection.revealExperimentalFeatures(),
               let section = displayedSections.firstIndex(of: .about) else {
             return
         }
         
         tableView.insertRows(
-            at: [IndexPath(row: row, section: section)],
+            at: [IndexPath(row: 0, section: section)],
             with: .automatic
         )
     }
