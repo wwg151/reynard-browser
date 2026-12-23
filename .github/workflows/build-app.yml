@@ -159,3 +159,16 @@ jobs:
                 --notes "TrollStore build from commit ${GITHUB_SHA}."
             fi
           fi
+
+          # Keep only the newest dev build in Releases; remove earlier ones published here.
+          old_tags=$(gh release list --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true)
+          while IFS= read -r old_tag; do
+            [ -n "$old_tag" ] || continue
+            case "$old_tag" in
+              dev-*)
+                [ "$old_tag" = "$tag" ] && continue
+                echo "Deleting older release $old_tag."
+                gh release delete "$old_tag" --yes --cleanup-tag || echo "Could not delete $old_tag; continuing."
+                ;;
+            esac
+          done <<< "$old_tags"
