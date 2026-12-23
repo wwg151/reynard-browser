@@ -19,7 +19,7 @@ permissions:
 jobs:
   app:
     name: Archive and package Reynard
-    runs-on: xcode-27
+    runs-on: macos-26
     defaults:
       run:
         shell: bash
@@ -33,7 +33,7 @@ jobs:
       - name: Set up Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '27.2'
+          xcode-version: '26.6'
 
       - name: Install Rust for iOS
         uses: dtolnay/rust-toolchain@stable
